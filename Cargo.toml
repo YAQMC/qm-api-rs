@@ -39,7 +39,7 @@ uuid = { version = "~1.26.0", features = ["v4"] }
 base64 = "0.22"
 thiserror = "2"
 hex = "0.4"
-rsa = "0.9"
+rsa = { version = "0.10.0", features = ["pkcs1v15"] }
 aes = "0.8"
 cbc = { version = "0.1", features = ["alloc"] }
 cipher = "0.4"

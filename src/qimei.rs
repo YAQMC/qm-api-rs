@@ -6,8 +6,7 @@
 
 use base64::Engine;
 use rand::Rng;
-use rsa::pkcs1v15::Pkcs1v15Encrypt;
-use rsa::RsaPublicKey;
+use rsa::PublicKey;
 use serde_json::{json, Value};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -36,9 +35,8 @@ pub fn rsa_encrypt(content: &[u8]) -> Result<Vec<u8>, Box<dyn std::error::Error>
         .filter(|l| !l.starts_with("-----"))
         .collect::<String>();
     let der = base64::engine::general_purpose::STANDARD.decode(body)?;
-    let key = RsaPublicKey::from_public_key_der(&der)?;
-    let mut rng = rand::thread_rng();
-    Ok(key.encrypt(&mut rng, Pkcs1v15Encrypt, content)?)
+    let key = PublicKey::from_public_key_der(&der)?;
+    Ok(key.pkcs1v15_encrypt(content)?)
 }
 
 /// AES-128-CBC 加密 (PKCS7 填充).
@@ -292,6 +290,20 @@ pub fn parse_qimei_response(body: &str) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rsa_encryption_preserves_the_qimei_block_size_and_payload_limit() {
+        let first = rsa_encrypt(b"0123456789abcdef").expect("16-byte AES key");
+        let second = rsa_encrypt(b"0123456789abcdef").expect("16-byte AES key");
+        assert_eq!(first.len(), 128);
+        assert_eq!(second.len(), 128);
+        assert_ne!(first, second, "PKCS1v15 padding must be randomized");
+        assert_eq!(
+            rsa_encrypt(&[b'x'; 117]).expect("maximum payload").len(),
+            128
+        );
+        assert!(rsa_encrypt(&[b'x'; 118]).is_err());
+    }
 
     #[test]
     fn build_qimei_request_propagates_crypto_as_result() {
