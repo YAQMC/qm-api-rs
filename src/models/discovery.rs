@@ -20,6 +20,8 @@ pub struct FeedCard {
     pub title: String,
     pub subtitle: String,
     pub cover_url: String,
+    /// 服务端下发的播放量文案 (如 `9.8W 播放`), 推荐卡片没有作者信息时用它当副标题.
+    pub play_count: String,
     pub kind: FeedCardKind,
 }
 
@@ -50,6 +52,7 @@ impl<'de> Deserialize<'de> for FeedCard {
             title: title.to_owned(),
             subtitle: text(&raw["subtitle"]),
             cover_url: card_cover(&raw),
+            play_count: text(&raw["miscellany"]["cnt_content"]),
             kind,
         })
     }
@@ -184,4 +187,36 @@ pub(crate) fn card_cover(raw: &Value) -> String {
         .or_else(|| raw["picurl"].as_str())
         .unwrap_or_default()
         .to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn feed_card_keeps_the_play_count_text_for_card_subtitles() {
+        let card: FeedCard = serde_json::from_value(serde_json::json!({
+            "id": "7541483289",
+            "type": 500,
+            "subtype": 0,
+            "title": "学生时代，你是否有很多遗憾",
+            "cover": "http://qpic.y.qq.com/music_cover/aa/300?n=1",
+            "miscellany": {"cnt_content": "9.8W 播放", "rcmd_reason": ""}
+        }))
+        .expect("feed card");
+        assert_eq!(card.kind, FeedCardKind::Playlist);
+        assert_eq!(card.play_count, "9.8W 播放");
+    }
+
+    #[test]
+    fn feed_card_without_a_play_count_stays_empty() {
+        let card: FeedCard = serde_json::from_value(serde_json::json!({
+            "id": "7541483289",
+            "type": 500,
+            "title": "Synthetic",
+            "cover": ""
+        }))
+        .expect("feed card");
+        assert_eq!(card.play_count, "");
+    }
 }
