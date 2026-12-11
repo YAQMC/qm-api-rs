@@ -25,6 +25,10 @@
 | `client.recommend.get_web_home_feed` | page（从 1 开始）、seen_shelves、cached_shelf_ids、显式 Credential | 个性化 Feed 楼层 |
 | `client.recommend.get_web_songlists` | offset、limit（1–100） | 公共推荐歌单摘要 |
 | `client.recommend.get_web_newsongs` | kind（上游新歌类型） | 公共新歌列表 |
+| `client.recommend.get_home_module` | module_id、shelf_id、seen_ids | 手机端首页单楼层刷新（卡片含 song_id/cover/tempVKey） |
+| `client.recommend.get_home_feed_modules` | seen_ids | 手机端首页整页楼层（含 `extra_info.moduleID`、标题与卡片） |
+| `client.recommend.get_minister_recommendations` | seen_ids | 首页“大家都在听”36 首推荐（完整 Song） |
+| `client.recommend.get_minister_recommendations_detailed` | seen_ids | 同上，并附带服务端下发的模块标题 |
 | `client.search.search_songlists` | keyword、num、page（从 1 开始） | Android 歌单搜索分页，兼容数字/字符串字段 |
 
 ### 同账号跨平台当前播放
@@ -436,7 +440,22 @@ recommend.get_radar_recommend(page) -> RadarRecommendResponse
 recommend.get_radar_recommend_with_request(request, credential) -> RadarRecommendResponse
 recommend.get_recommend_songlist(page, num) -> RecommendSonglistResponse
 recommend.get_recommend_newsong(type) -> RecommendNewSongResponse
+recommend.get_home_feed_modules(seen_ids) -> Vec<HomeModule>          # 整页 feed, 含 moduleID/标题
+recommend.get_home_module(module_id, shelf_id, seen_ids) -> HomeModule
+recommend.get_home_module_with_credential(module_id, shelf_id, seen_ids, credential) -> HomeModule
+recommend.get_minister_recommendations(seen_ids) -> Vec<Song>
+recommend.get_minister_recommendations_with_credential(seen_ids, credential) -> Vec<Song>
+recommend.get_minister_recommendations_detailed(seen_ids) -> MinisterRecommendations  # { title, songs }
+recommend.get_minister_recommendations_detailed_with_credential(seen_ids, credential) -> MinisterRecommendations
 ```
+
+手机端首页推荐位由**服务端下发**，客户端的正确做法是：
+
+1. `get_home_feed_modules(seen_ids)` 拉整页 feed（`direction/page/client_time/v_uniq/ext{has_login,bluetooth}`，Android comm），每个楼层的 `HomeModule::module_id` 取自 `extra_info.moduleID`；
+2. 取推荐歌曲那一层（shelf `207`，或任意 `minister@…` 模块），其 `module_id` 可能是 `minister@1@<种子歌曲id>`、`minister@5@liked_songs`、`minister@24@new_user_songs` 等，**标题也随之变化**；
+3. “换一批”时用该 `module_id` + shelf id 调 `get_home_module`（`refresh_info` 协议）。
+
+`get_minister_recommendations_detailed` 已按此实现：先读整页 feed 的 207 楼层，缺失时才退回硬编码的 `minister@5@liked_songs` 刷新。该接口固定按 Android 平台构造 comm/UA：Web 布局下服务端不会下发 minister 楼层（shelf 207）。`get_minister_recommendations` 是其上的便捷封装：去重后批量补全为完整 `Song`；`get_minister_recommendations_detailed` 额外返回服务端下发的楼层标题，供宿主直接展示真实文案。标题按手机端规则拼成：`HomeModule::display_title()` = `title_template.replaceFirst("{String}", title_content)`，例如 `title_template = "「{String}」，这是你的惊喜好歌✨"`、`title_content = "昵称"` → `「昵称」，这是你的惊喜好歌✨`；`title_content` 也可能是歌手名、歌名或纯文案（此时模板无占位符）。原始字段分别保留在 `HomeModule::title_template` 与 `HomeModule::title` 中。
 
 ## user（用户）
 
