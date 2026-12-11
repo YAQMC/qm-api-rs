@@ -10,8 +10,19 @@ use crate::error::{QmError, Result};
 use crate::models::recommend::*;
 use crate::models::Credential;
 use crate::models::{discovery::FeedShelf, Song};
+use crate::modules::song::SongQueryInfo;
 use crate::transport::HttpMethod;
+use crate::versioning::Platform;
 use serde::Deserialize;
+
+/// 首页“为你推荐”模块 ID (基于收藏/口味).
+pub const HOME_MINISTER_MODULE_ID: &str = "minister@5@liked_songs";
+/// 首页“为你推荐”模块所在的 shelf id.
+pub const HOME_MINISTER_SHELF_ID: &str = "207";
+/// 新用户冷启动推荐模块 ID.
+pub const HOME_MINISTER_NEW_USER_MODULE_ID: &str = "minister@24@new_user_songs";
+/// `HOME_MINISTER_SHELF_ID` 的数值形式.
+const HOME_MINISTER_SHELF_ID_I64: i64 = 207;
 
 const MAX_RECOMMEND_BATCH: u32 = 30;
 const MAX_RECOMMEND_SEED_IDS: usize = 100;
@@ -308,6 +319,300 @@ impl RecommendApi {
             .await?;
         Ok(serde_json::from_value(data)?)
     }
+
+    /// 刷新首页单个推荐模块 (手机端下拉刷新 `refresh_info` 协议).
+    ///
+    /// `module_id` / `shelf_id` 取自首页 feed 的
+    /// `v_shelf[].extra_info.moduleID` 与 `v_shelf[].id`; 传入 `seen_ids`
+    /// (上一批已展示的歌曲 id) 可让服务端换取新一批推荐.
+    ///
+    /// 只需要 `ModuleID` + `ShelfID`, 不必先拉整页 feed; `LayoutTrace` /
+    /// `LayoutSeq` 非必需 (缺省会返回 `11915` 之外的行为差异, 见契约测试).
+    pub async fn get_home_module(
+        &self,
+        module_id: &str,
+        shelf_id: &str,
+        seen_ids: &[i64],
+    ) -> Result<HomeModule> {
+        self.get_home_module_with_credential(module_id, shelf_id, seen_ids, None)
+            .await
+    }
+
+    /// 同 [`get_home_module`](Self::get_home_module), 但使用调用方显式提供的凭证
+    /// 快照 (不改动全局账号). 传 `None` 时沿用全局凭证.
+    pub async fn get_home_module_with_credential(
+        &self,
+        module_id: &str,
+        shelf_id: &str,
+        seen_ids: &[i64],
+        credential: Option<&Credential>,
+    ) -> Result<HomeModule> {
+        validate_home_module_request(module_id, shelf_id, seen_ids)?;
+        let target_shelf = shelf_id
+            .trim()
+            .parse::<i64>()
+            .map_err(|_| QmError::ValueError("home module shelf id must be a number".into()))?;
+        let effective_musicid = credential
+            .map(|credential| credential.musicid)
+            .unwrap_or_else(|| self.base.credential().musicid);
+        let has_login = if effective_musicid != 0 { "1" } else { "0" };
+        let param = json!({
+            "refresh_info": {
+                "ModuleID": module_id,
+                "ShelfID": shelf_id,
+            },
+            "client_time": unix_timestamp(),
+            "v_cache": [],
+            "v_uniq": seen_ids
+                .iter()
+                .map(|id| id.to_string())
+                .collect::<Vec<_>>(),
+            "ext": {
+                "bluetooth": "0",
+                "has_login": has_login,
+            },
+        });
+        let mut opts = RequestOptions::default();
+        opts.credential = credential.cloned();
+        // 该 `refresh_info` 协议只由手机端使用: Web comm 下服务端返回的
+        // 布局不含 shelf 207, 因此固定按 Android 平台构造 comm/UA.
+        opts.platform = Some(Platform::Android);
+        let data = self
+            .base
+            .cgi(
+                "music.recommend.RecommendFeed",
+                "get_recommend_feed",
+                param,
+                opts,
+            )
+            .await?;
+        super::require_data_code(&data, "retcode", "recommend.home.module")?;
+        let shelves = data
+            .get("v_shelf")
+            .and_then(Value::as_array)
+            .ok_or_else(|| QmError::Protocol {
+                stage: "recommend.home.module.v_shelf",
+                message: "missing or non-array v_shelf".into(),
+            })?;
+        let shelf = shelves
+            .iter()
+            .find(|shelf| shelf["id"].as_i64() == Some(target_shelf))
+            .ok_or_else(|| QmError::Protocol {
+                stage: "recommend.home.module.shelf",
+                message: format!("response has no shelf {target_shelf}"),
+            })?;
+        Ok(serde_json::from_value(shelf.clone())?)
+    }
+
+    /// 拉取手机端首页推荐整页, 返回每个楼层 (shelf) 的模块 ID、标题与卡片.
+    ///
+    /// 手机端从不硬编码推荐模块: 它读 feed 里 `v_shelf[].extra_info.moduleID`
+    /// 与楼层标题, 只在"换一批"时用该 moduleID 调 `refresh_info`. 这里暴露同样
+    /// 的整页结果, 便于宿主完全按服务端下发的模块/标题渲染.
+    pub async fn get_home_feed_modules(&self, seen_ids: &[i64]) -> Result<Vec<HomeModule>> {
+        self.get_home_feed_modules_with_credential(seen_ids, None)
+            .await
+    }
+
+    /// 同 [`get_home_feed_modules`](Self::get_home_feed_modules), 但使用调用方
+    /// 显式提供的凭证快照.
+    pub async fn get_home_feed_modules_with_credential(
+        &self,
+        seen_ids: &[i64],
+        credential: Option<&Credential>,
+    ) -> Result<Vec<HomeModule>> {
+        validate_seen_ids(seen_ids)?;
+        let effective_musicid = credential
+            .map(|credential| credential.musicid)
+            .unwrap_or_else(|| self.base.credential().musicid);
+        let has_login = if effective_musicid != 0 { "1" } else { "0" };
+        let param = json!({
+            "direction": 0,
+            "page": 1,
+            "s_num": 0,
+            "client_time": unix_timestamp(),
+            "v_cache": [],
+            "v_uniq": seen_ids
+                .iter()
+                .map(|id| id.to_string())
+                .collect::<Vec<_>>(),
+            "ext": {
+                "bluetooth": "0",
+                "has_login": has_login,
+            },
+        });
+        let mut opts = RequestOptions::default();
+        opts.credential = credential.cloned();
+        // 与 `refresh_info` 一致: 手机端布局只在 Android comm 下下发.
+        opts.platform = Some(Platform::Android);
+        let data = self
+            .base
+            .cgi(
+                "music.recommend.RecommendFeed",
+                "get_recommend_feed",
+                param,
+                opts,
+            )
+            .await?;
+        super::require_data_code(&data, "retcode", "recommend.home.feed")?;
+        let shelves = data
+            .get("v_shelf")
+            .and_then(Value::as_array)
+            .ok_or_else(|| QmError::Protocol {
+                stage: "recommend.home.feed.v_shelf",
+                message: "missing or non-array v_shelf".into(),
+            })?;
+        shelves
+            .iter()
+            .cloned()
+            .map(|shelf| {
+                serde_json::from_value::<HomeModule>(shelf).map_err(|error| QmError::Protocol {
+                    stage: "recommend.home.feed.shelf",
+                    message: error.to_string(),
+                })
+            })
+            .collect()
+    }
+
+    /// 首页“推荐 36 首”模块 (`minister@5@liked_songs`, shelf 207).
+    ///
+    /// 未登录时服务端返回新用户池; 输出按卡片顺序去重后批量补全为完整 [`Song`].
+    pub async fn get_minister_recommendations(&self, seen_ids: &[i64]) -> Result<Vec<Song>> {
+        Ok(self
+            .get_minister_recommendations_detailed(seen_ids)
+            .await?
+            .songs)
+    }
+
+    /// 同 [`get_minister_recommendations`](Self::get_minister_recommendations),
+    /// 但使用调用方显式提供的凭证快照.
+    pub async fn get_minister_recommendations_with_credential(
+        &self,
+        seen_ids: &[i64],
+        credential: Option<&Credential>,
+    ) -> Result<Vec<Song>> {
+        Ok(self
+            .get_minister_recommendations_detailed_with_credential(seen_ids, credential)
+            .await?
+            .songs)
+    }
+
+    /// 同 [`get_minister_recommendations`](Self::get_minister_recommendations),
+    /// 但额外返回服务端下发的模块标题 (供宿主展示真实文案).
+    pub async fn get_minister_recommendations_detailed(
+        &self,
+        seen_ids: &[i64],
+    ) -> Result<MinisterRecommendations> {
+        self.get_minister_recommendations_detailed_with_credential(seen_ids, None)
+            .await
+    }
+
+    /// 同 [`get_minister_recommendations_detailed`](Self::get_minister_recommendations_detailed),
+    /// 但使用调用方显式提供的凭证快照.
+    pub async fn get_minister_recommendations_detailed_with_credential(
+        &self,
+        seen_ids: &[i64],
+        credential: Option<&Credential>,
+    ) -> Result<MinisterRecommendations> {
+        // 与手机端一致: 先用首页 feed 下发的楼层 (含 moduleID 与标题),
+        // 找不到可用的推荐楼层时再退回硬编码的 `minister` 模块刷新.
+        let picked = match self
+            .get_home_feed_modules_with_credential(seen_ids, credential)
+            .await
+        {
+            Ok(modules) => pick_recommend_shelf(&modules),
+            Err(_) => None,
+        };
+        let module = match picked {
+            Some(module) => module,
+            None => {
+                self.get_home_module_with_credential(
+                    HOME_MINISTER_MODULE_ID,
+                    HOME_MINISTER_SHELF_ID,
+                    seen_ids,
+                    credential,
+                )
+                .await?
+            }
+        };
+        let title = module.display_title().unwrap_or_default();
+        let mut unique = std::collections::HashSet::new();
+        let infos: Vec<SongQueryInfo> = module
+            .cards
+            .iter()
+            .filter_map(HomeModuleCard::song_id)
+            .filter(|id| unique.insert(*id))
+            .map(SongQueryInfo::by_id)
+            .collect();
+        if infos.is_empty() {
+            return Ok(MinisterRecommendations {
+                title,
+                songs: Vec::new(),
+            });
+        }
+        let songs = crate::modules::SongApi::new(self.base.context.clone());
+        Ok(MinisterRecommendations {
+            title,
+            songs: songs.query_song(&infos).await?.tracks,
+        })
+    }
+}
+
+/// 从首页 feed 的楼层里挑出"推荐歌曲"那一层: 优先 shelf 207, 其次任何
+/// `minister@` 模块; 只接受含歌曲卡的楼层.
+fn pick_recommend_shelf(modules: &[HomeModule]) -> Option<HomeModule> {
+    fn has_song_cards(module: &HomeModule) -> bool {
+        module.cards.iter().any(|card| card.song_id().is_some())
+    }
+    modules
+        .iter()
+        .find(|module| {
+            module.shelf_id == Some(HOME_MINISTER_SHELF_ID_I64) && has_song_cards(module)
+        })
+        .or_else(|| {
+            modules
+                .iter()
+                .find(|module| module.module_id.starts_with("minister@") && has_song_cards(module))
+        })
+        .cloned()
+}
+
+fn validate_seen_ids(seen_ids: &[i64]) -> Result<()> {
+    if seen_ids.iter().any(|id| *id <= 0) {
+        return Err(QmError::ValueError(
+            "home module seen ids must be positive".into(),
+        ));
+    }
+    validate_seed_count(seen_ids.len())
+}
+
+fn validate_home_module_request(module_id: &str, shelf_id: &str, seen_ids: &[i64]) -> Result<()> {
+    if module_id.trim().is_empty() || module_id.chars().any(char::is_control) {
+        return Err(QmError::ValueError(
+            "home module id must be a non-empty single-line string".into(),
+        ));
+    }
+    match shelf_id.trim().parse::<i64>() {
+        Ok(id) if id > 0 => {}
+        _ => {
+            return Err(QmError::ValueError(
+                "home module shelf id must be a positive integer".into(),
+            ))
+        }
+    }
+    if seen_ids.iter().any(|id| *id <= 0) {
+        return Err(QmError::ValueError(
+            "home module seen ids must be positive".into(),
+        ));
+    }
+    validate_seed_count(seen_ids.len())
+}
+
+fn unix_timestamp() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs() as i64)
+        .unwrap_or_default()
 }
 
 fn validate_guess_request(request: &GuessRecommendRequest) -> Result<()> {

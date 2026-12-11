@@ -4,6 +4,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::base::{Song, SongList};
+use super::discovery::{card_cover, scalar_id};
 use crate::jsonpath_model;
 
 /// Web playlist-square metadata. Wire aliases and nested artwork are decoded
@@ -201,4 +202,149 @@ pub struct RecommendNewSongResponse {
     pub r#type: i64,
     #[serde(alias = "songTagInfoList")]
     pub song_tags: Vec<RecommendNewSongTag>,
+}
+
+/// 手机端首页推荐模块中的单张卡片 (对应 `v_shelf[].v_niche[].v_card[]`).
+#[derive(Debug, Clone, Default)]
+pub struct HomeModuleCard {
+    /// 卡片标识: 歌曲卡为数字 `songid`, 其余为歌单/活动 id.
+    pub id: String,
+    pub title: String,
+    pub subtitle: String,
+    pub cover_url: String,
+    /// 点击跳转类型 (`jumptype`).
+    pub jump_type: i64,
+    /// 业务子类型 (`subtype`).
+    pub subtype: i64,
+    /// 卡片类型 (`type`, 歌曲卡为 200).
+    pub card_type: i64,
+    /// 手机端下发的临时播放密钥 (`miscellany.tempVKey`).
+    pub temp_vkey: String,
+    /// 推荐位来源 (`miscellany.shelf_type`).
+    pub shelf_type: String,
+}
+
+impl HomeModuleCard {
+    /// 卡片指向的数字歌曲 id; 非歌曲卡 (或 id 非数字) 返回 `None`.
+    pub fn song_id(&self) -> Option<i64> {
+        self.id.trim().parse::<i64>().ok().filter(|id| *id > 0)
+    }
+}
+
+impl<'de> Deserialize<'de> for HomeModuleCard {
+    fn deserialize<D: serde::Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        let raw = Value::deserialize(de)?;
+        if !raw.is_object() {
+            return Err(serde::de::Error::custom(
+                "home module card must be an object",
+            ));
+        }
+        let misc = &raw["miscellany"];
+        Ok(Self {
+            id: scalar_id(&raw["id"]),
+            title: raw["title"].as_str().unwrap_or_default().to_owned(),
+            subtitle: raw["subtitle"].as_str().unwrap_or_default().to_owned(),
+            cover_url: card_cover(&raw),
+            jump_type: raw["jumptype"].as_i64().unwrap_or_default(),
+            subtype: raw["subtype"].as_i64().unwrap_or_default(),
+            card_type: raw["type"].as_i64().unwrap_or_default(),
+            temp_vkey: misc["tempVKey"]
+                .as_str()
+                .or_else(|| misc["tempvkey"].as_str())
+                .unwrap_or_default()
+                .to_owned(),
+            shelf_type: misc["shelf_type"]
+                .as_str()
+                .or_else(|| misc["Shelf_type"].as_str())
+                .unwrap_or_default()
+                .to_owned(),
+        })
+    }
+}
+
+/// 首页单个推荐模块 (手机端 `refresh_info` 刷新结果).
+#[derive(Debug, Clone, Default)]
+pub struct HomeModule {
+    /// shelf id, 与请求中的 `ShelfID` 一致 (如 `minister` 模块为 207).
+    pub shelf_id: Option<i64>,
+    /// 服务端为该楼层下发的模块 ID (`extra_info.moduleID`), 如
+    /// `minister@5@liked_songs` / `minister@24@new_user_songs`.
+    /// 手机端从不硬编码它, 始终用首页 feed 里的这个值去刷新/翻页.
+    pub module_id: String,
+    /// 服务端下发的标题模板, 通常含 `{String}` 占位符 (如
+    /// `「{String}」，这是你的惊喜好歌✨`); 无占位符时即为固定文案.
+    pub title_template: String,
+    /// 服务端下发的标题内容 (`title_content`), 用于填充模板占位符,
+    /// 登录态下常见为账号昵称或歌手/歌曲名.
+    pub title: String,
+    pub cards: Vec<HomeModuleCard>,
+}
+
+impl HomeModule {
+    /// 按手机端逻辑拼出可直接展示的标题:
+    /// `title_template.replaceFirst("{String}", title_content)`.
+    ///
+    /// 模板为空时退回 `title_content`; 两者都为空时返回 `None`.
+    pub fn display_title(&self) -> Option<String> {
+        let template = self.title_template.trim();
+        let content = self.title.trim();
+        if !template.is_empty() {
+            return Some(template.replacen("{String}", content, 1));
+        }
+        (!content.is_empty()).then(|| content.to_owned())
+    }
+}
+
+impl<'de> Deserialize<'de> for HomeModule {
+    fn deserialize<D: serde::Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        let raw = Value::deserialize(de)?;
+        if !raw.is_object() {
+            return Err(serde::de::Error::custom("home module must be an object"));
+        }
+        let cards = raw["v_niche"]
+            .as_array()
+            .map(|niches| {
+                niches
+                    .iter()
+                    .filter_map(|niche| niche["v_card"].as_array())
+                    .flatten()
+                    .cloned()
+                    .filter_map(|card| serde_json::from_value::<HomeModuleCard>(card).ok())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let title = raw["title_content"]
+            .as_str()
+            .map(str::to_owned)
+            .or_else(|| raw["title_content"]["title"].as_str().map(str::to_owned))
+            .or_else(|| raw["title"].as_str().map(str::to_owned))
+            .unwrap_or_default();
+        let title_template = raw["title_template"]
+            .as_str()
+            .map(str::to_owned)
+            .unwrap_or_default();
+        let module_id = raw["extra_info"]["moduleID"]
+            .as_str()
+            .or_else(|| raw["extra_info"]["moduleId"].as_str())
+            .unwrap_or_default()
+            .to_owned();
+        Ok(Self {
+            shelf_id: raw["id"].as_i64(),
+            module_id,
+            title_template,
+            title,
+            cards,
+        })
+    }
+}
+
+/// 手机端 `minister` 推荐模块的完整结果: 服务端下发的模块标题 + 已查询到的歌曲.
+///
+/// 该接口是账号级推荐, 并不基于某一首种子歌曲; 标题由服务端给出
+/// (如 “大家都在听” / “Hi，终于等到你”), 宿主应优先展示它而不是自造文案.
+#[derive(Debug, Clone, Default)]
+pub struct MinisterRecommendations {
+    /// 服务端下发的模块标题; 服务端未返回时为空串.
+    pub title: String,
+    pub songs: Vec<Song>,
 }
