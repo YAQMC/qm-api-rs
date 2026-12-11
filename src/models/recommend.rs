@@ -347,4 +347,7 @@ pub struct MinisterRecommendations {
     /// 服务端下发的模块标题; 服务端未返回时为空串.
     pub title: String,
     pub songs: Vec<Song>,
+    /// 首页第一排的入口卡 (百万收藏 / 歌手漫游 / 新歌推荐 …), 来自同一次 feed 响应.
+    /// 只保留带真实歌单 id 的卡片; 游戏/活动入口已被过滤掉.
+    pub shortcuts: Vec<HomeModuleCard>,
 }

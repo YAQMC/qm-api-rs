@@ -23,6 +23,10 @@ pub const HOME_MINISTER_SHELF_ID: &str = "207";
 pub const HOME_MINISTER_NEW_USER_MODULE_ID: &str = "minister@24@new_user_songs";
 /// `HOME_MINISTER_SHELF_ID` 的数值形式.
 const HOME_MINISTER_SHELF_ID_I64: i64 = 207;
+/// 首页第一排功能入口卡所在的 shelf id.
+const HOME_ENTRY_SHELF_ID_I64: i64 = 301;
+/// 入口卡里表示"可打开的官方歌单"的卡片类型.
+const HOME_ENTRY_PLAYLIST_CARD_TYPE: i64 = 500;
 
 const MAX_RECOMMEND_BATCH: u32 = 30;
 const MAX_RECOMMEND_SEED_IDS: usize = 100;
@@ -516,12 +520,12 @@ impl RecommendApi {
     ) -> Result<MinisterRecommendations> {
         // 与手机端一致: 先用首页 feed 下发的楼层 (含 moduleID 与标题),
         // 找不到可用的推荐楼层时再退回硬编码的 `minister` 模块刷新.
-        let picked = match self
+        let (picked, shortcuts) = match self
             .get_home_feed_modules_with_credential(seen_ids, credential)
             .await
         {
-            Ok(modules) => pick_recommend_shelf(&modules),
-            Err(_) => None,
+            Ok(modules) => (pick_recommend_shelf(&modules), pick_entry_cards(&modules)),
+            Err(_) => (None, Vec::new()),
         };
         let module = match picked {
             Some(module) => module,
@@ -548,14 +552,44 @@ impl RecommendApi {
             return Ok(MinisterRecommendations {
                 title,
                 songs: Vec::new(),
+                shortcuts,
             });
         }
         let songs = crate::modules::SongApi::new(self.base.context.clone());
         Ok(MinisterRecommendations {
             title,
             songs: songs.query_song(&infos).await?.tracks,
+            shortcuts,
         })
     }
+}
+
+/// 收集首页第一排 (shelf 301, `recforyou@0@0`) 里的入口卡.
+///
+/// 这一排混装了功能入口和账号运营位: 只有 `type=500` 且带数字 id 的卡片才是真正能打开的
+/// 官方歌单 (每日30首 / 新歌推荐 / 百万收藏 / 歌手漫游), `type=900` 的游戏与活动入口
+/// (星光农场、宠物消消乐、年度音乐诗篇 …) 宿主无法落地, 直接丢弃.
+fn pick_entry_cards(modules: &[HomeModule]) -> Vec<HomeModuleCard> {
+    let mut seen = std::collections::HashSet::new();
+    modules
+        .iter()
+        .filter(|module| {
+            module.shelf_id == Some(HOME_ENTRY_SHELF_ID_I64)
+                || module.module_id.starts_with("recforyou@")
+        })
+        .flat_map(|module| module.cards.iter())
+        .filter(|card| card.card_type == HOME_ENTRY_PLAYLIST_CARD_TYPE)
+        .filter(|card| {
+            card.id
+                .trim()
+                .parse::<i64>()
+                .map(|id| id > 0)
+                .unwrap_or(false)
+        })
+        .filter(|card| !card.title.trim().is_empty())
+        .filter(|card| seen.insert(card.id.clone()))
+        .cloned()
+        .collect()
 }
 
 /// 从首页 feed 的楼层里挑出"推荐歌曲"那一层: 优先 shelf 207, 其次任何
@@ -828,6 +862,40 @@ mod tests {
             ..Default::default()
         })
         .is_err());
+    }
+
+    #[test]
+    fn entry_cards_keep_only_openable_playlists_in_order() {
+        let module: HomeModule = serde_json::from_value(serde_json::json!({
+            "id": 301,
+            "extra_info": {"moduleID": "recforyou@0@0"},
+            "title_template": "Hi {String}  今日为你推荐",
+            "title_content": "tester",
+            "v_niche": [{"v_card": [
+                {"id": "99", "type": 700, "subtype": 711, "title": "猜你喜欢-沉浸刷歌"},
+                {"id": "5505165762", "type": 500, "subtype": 510, "title": "每日30首"},
+                {"id": "211207", "type": 500, "subtype": 513, "title": "新歌推荐"},
+                {"id": "211111", "type": 500, "subtype": 513, "title": "百万收藏"},
+                {"id": "123123124", "type": 900, "subtype": 991, "title": "星光农场"},
+                {"id": "211192", "type": 500, "subtype": 513, "title": "歌手漫游"},
+                {"id": "211111", "type": 500, "subtype": 513, "title": "百万收藏"},
+                {"id": "", "type": 500, "subtype": 0, "title": "更多为你推荐"}
+            ]}]
+        }))
+        .expect("entry module");
+        let cards = pick_entry_cards(&[module]);
+        assert_eq!(
+            cards
+                .iter()
+                .map(|card| (card.id.as_str(), card.title.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("5505165762", "每日30首"),
+                ("211207", "新歌推荐"),
+                ("211111", "百万收藏"),
+                ("211192", "歌手漫游"),
+            ]
+        );
     }
 
     #[test]
