@@ -139,6 +139,27 @@ pub mod de {
         }
     }
 
+    /// 将数字、数字字符串或 `null` 规整为 `i64`; 无法解析时回退 0.
+    ///
+    /// 版本号 / 类型码这类字段在不同端会同时以 `3` 和 `"3"` 出现,
+    /// 直接声明 `i64` 会让整条响应反序列化失败, 故统一走这里.
+    pub fn lenient_int<'de, D>(de: D) -> Result<i64, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let value = Value::deserialize(de)?;
+        Ok(match value {
+            Value::Null => 0,
+            Value::Number(number) => number
+                .as_i64()
+                .or_else(|| number.as_u64().and_then(|value| i64::try_from(value).ok()))
+                .or_else(|| number.as_f64().map(|value| value as i64))
+                .unwrap_or(0),
+            Value::String(text) => text.trim().parse::<i64>().unwrap_or(0),
+            _ => 0,
+        })
+    }
+
     /// Deserialize an identifier supplied as either a JSON number or decimal string.
     pub fn int_or_string<'de, D>(de: D) -> Result<i64, D::Error>
     where

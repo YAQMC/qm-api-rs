@@ -683,4 +683,24 @@ mod tests {
         assert!(response.message.title.is_empty());
         assert!(response.users.is_empty());
     }
+
+    #[test]
+    fn other_version_list_keeps_the_version_code() {
+        let response: GetOtherVersionResponse = serde_json::from_value(json!({
+            "versionList": [
+                {"id": 97773, "mid": "0039MnYb0qxYhV", "name": "晴天", "title": "晴天", "version": 0},
+                {"id": 123456, "mid": "002mid", "name": "晴天 (Live)", "title": "晴天 (Live)", "version": 3},
+                {"id": 123457, "mid": "003mid", "name": "晴天 (女声独唱版)", "title": "晴天 (女声独唱版)", "version": "52"},
+                {"id": 123458, "mid": "004mid", "name": "晴天 (温柔女声版)", "title": "晴天 (温柔女声版)"}
+            ]
+        }))
+        .expect("version list should deserialize");
+
+        assert_eq!(response.data.len(), 4);
+        assert_eq!(response.data[0].version, 0);
+        assert_eq!(response.data[1].version, 3);
+        assert_eq!(response.data[2].version, 52, "数字字符串也接受");
+        assert_eq!(response.data[3].version, 0, "缺字段回退 0");
+        assert_eq!(response.data[1].title, "晴天 (Live)");
+    }
 }

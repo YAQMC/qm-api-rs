@@ -285,6 +285,10 @@ song.raw_get_url_vkey(param) -> Value                      // 桌面端下载链
 - `SpecialSongFileType::{Try, Accom, Piano, Guzheng, ...}`
 - `RingSongFileType::{Ring128, Ring96, Ring48}`
 
+`get_other_version` 的 `versionList[]` 每项是完整 `Song`，`Song::version` 保留版本码
+（0 原版 / 3 Live / 52 女声版 …），版本名则在 `title` 后缀里（如 `晴天 (Live)`）；
+同歌名的多个版本只能靠这两者区分。`version` 同时接受数字与数字字符串，缺省/异常回退 0。
+
 手机端数据接口要点：
 
 - `get_relate_info` 的 `authors[].author_type` 是职责码（0 演唱 / 1 作曲 / 11 作词），用 `GetRelateInfoResponse::author_names(author_type)` 直接取名单；单曲一次请求，建议缓存。

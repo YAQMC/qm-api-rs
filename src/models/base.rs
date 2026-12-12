@@ -2,6 +2,8 @@
 
 use serde::Deserialize;
 
+use super::de::lenient_int;
+
 fn _cover_url(kind: &str, mid: &str, size: i32) -> String {
     let mid = mid.trim();
     if mid.is_empty() {
@@ -170,6 +172,11 @@ pub struct Song {
     pub mid: String,
     pub name: String,
     pub r#type: i64,
+    /// 版本码: 0 原版 / 3 Live / 52 女声版 … (见 `song.get_other_version` 的 `versionList[]`).
+    ///
+    /// 同一首歌的多个版本共用歌名, 仅此码与 `title` 后缀不同.
+    #[serde(deserialize_with = "lenient_int")]
+    pub version: i64,
     pub title: String,
     pub subtitle: String,
     pub singer: Vec<Singer>,
@@ -206,5 +213,40 @@ impl Song {
             }
         }
         String::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn song_version_accepts_numbers_and_numeric_strings() {
+        let song: Song = serde_json::from_value(json!({
+            "id": 1, "mid": "001mid", "name": "晴天 (Live)", "title": "晴天 (Live)", "version": 3
+        }))
+        .expect("numeric version");
+        assert_eq!(song.version, 3);
+
+        let song: Song = serde_json::from_value(json!({
+            "id": 1, "mid": "001mid", "name": "晴天 (女声版)", "title": "晴天 (女声版)", "version": "52"
+        }))
+        .expect("string version");
+        assert_eq!(song.version, 52);
+    }
+
+    #[test]
+    fn song_version_falls_back_to_zero_instead_of_failing_the_response() {
+        for payload in [
+            json!({"id": 1}),
+            json!({"version": null}),
+            json!({"version": "v0"}),
+            json!({"version": {}}),
+        ] {
+            let song: Song = serde_json::from_value(payload.clone())
+                .unwrap_or_else(|e| panic!("payload {payload} must still deserialize: {e}"));
+            assert_eq!(song.version, 0, "payload {payload}");
+        }
     }
 }
