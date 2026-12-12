@@ -69,6 +69,23 @@ impl SearchApi {
         Ok(serde_json::from_value(data)?)
     }
 
+    /// 获取多榜热搜 (`GetHotkeyAllBusinessForQQMusicMobile`).
+    ///
+    /// 匿名可用, 一次返回热门搜索 / 微博热搜 / 收藏人气榜 / 抖音热搜 / 听书热搜
+    /// 五个业务榜; 各榜的热搜词按业务键索引在 `by_business` 里。
+    pub async fn get_hotkey_all_business(&self) -> Result<GetHotkeyAllBusinessResponse> {
+        let data = self
+            .base
+            .cgi(
+                "music.musicsearch.HotkeyService",
+                "GetHotkeyAllBusinessForQQMusicMobile",
+                json!({}),
+                RequestOptions::default(),
+            )
+            .await?;
+        Ok(serde_json::from_value(data)?)
+    }
+
     /// 搜索词补全建议.
     pub async fn complete(&self, keyword: &str) -> Result<CompleteResponse> {
         let data = self

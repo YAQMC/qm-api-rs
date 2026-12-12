@@ -306,9 +306,12 @@ search.search_by_type(keyword, SearchType, num, page, selectors: &[SearchSelecto
 
 search.general_search(keyword, page, num, searchid, page_start, highlight) -> GeneralSearchResponse
 search.get_hotkey() -> HotkeyResponse
+search.get_hotkey_all_business() -> GetHotkeyAllBusinessResponse  // 手机端多榜热搜, 匿名可用
 search.complete(keyword) -> CompleteResponse
 search.quick_search(keyword) -> QuickSearchResponse
 ```
+
+`get_hotkey_all_business` 一次返回 5 个业务榜（`hotkey` 热门搜索 / `weibo` 微博热搜 / `collect` 收藏人气榜 / `tiktok` 抖音热搜 / `audiobook` 听书热搜）：`businesses` 是榜单元信息，`hotkeys_of(business)` 取对应榜的热搜词（`query` / `description` / `score` / `jump_url` 等）。响应可达 300 KB 级。
 
 `SearchType` 枚举：`Song(0)` `Singer(1)` `Album(2)` `Songlist(3)` `Mv(4)` `Lyric(7)` `User(8)` `Ringtone(10)` `AudioAlbum(15)` `Audio(18)`。
 

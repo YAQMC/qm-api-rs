@@ -2,6 +2,7 @@
 
 use serde::{de::Error as _, Deserialize, Deserializer};
 use serde_json::Value;
+use std::collections::HashMap;
 
 use super::base::{Album, Singer, Song, SongList, MV};
 use crate::jsonpath_model;
@@ -377,9 +378,82 @@ pub struct CompleteResponse {
     pub vec_related_items: Vec<Value>,
 }
 
+/// 热搜业务榜 (`GetHotkeyAllBusinessForQQMusicMobile.business_en_cn[]`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct HotkeyBusiness {
+    #[serde(alias = "tabname_cn")]
+    pub tab_cn: String,
+    #[serde(alias = "tabname_en")]
+    pub tab_en: String,
+    #[serde(alias = "refresh_type")]
+    pub refresh_type: i64,
+}
+
+/// 单条热搜词 (`map_business_hotkey.*.vec_hotkey[]`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct BusinessHotkey {
+    pub query: String,
+    pub description: String,
+    #[serde(alias = "hotkey_id")]
+    pub hotkey_id: String,
+    #[serde(alias = "jump_url")]
+    pub jump_url: String,
+    #[serde(alias = "pic_url")]
+    pub pic_url: String,
+    pub score: String,
+    #[serde(alias = "search_ext")]
+    pub search_ext: String,
+    pub kind: i64,
+    #[serde(alias = "need_top")]
+    pub need_top: i64,
+}
+
+/// 单个业务榜 (`map_business_hotkey.<business>`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct BusinessHotkeyGroup {
+    #[serde(alias = "tabname_cn")]
+    pub tab_cn: String,
+    #[serde(alias = "tabname_en")]
+    pub tab_en: String,
+    #[serde(alias = "hotkey_time")]
+    pub hotkey_time: String,
+    #[serde(alias = "search_ext")]
+    pub search_ext: String,
+    #[serde(alias = "show_order")]
+    pub show_order: i64,
+    #[serde(alias = "vec_hotkey")]
+    pub hotkeys: Vec<BusinessHotkey>,
+}
+
+/// 多榜热搜响应: 业务榜列表 + 按业务键索引的热搜词.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct GetHotkeyAllBusinessResponse {
+    #[serde(alias = "business_en_cn")]
+    pub businesses: Vec<HotkeyBusiness>,
+    #[serde(alias = "map_business_hotkey")]
+    pub by_business: HashMap<String, BusinessHotkeyGroup>,
+    #[serde(alias = "ret_code", alias = "retcode")]
+    pub ret_code: i64,
+}
+
+impl GetHotkeyAllBusinessResponse {
+    /// 按业务键 (`hotkey` / `weibo` / `collect` / `tiktok` / `audiobook`) 取热搜词.
+    pub fn hotkeys_of(&self, business: &str) -> &[BusinessHotkey] {
+        self.by_business
+            .get(business)
+            .map(|group| group.hotkeys.as_slice())
+            .unwrap_or(&[])
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn mv_search_accepts_string_identifiers() {
@@ -410,5 +484,63 @@ mod tests {
         assert_eq!(response.mv[0].base.id, 57370);
         assert_eq!(response.mv[0].singer_id, 6452);
         assert_eq!(response.mv[0].singer_name, "Fixture Artist");
+    }
+
+    #[test]
+    fn hotkey_all_business_parses_every_board() {
+        let response: GetHotkeyAllBusinessResponse = serde_json::from_value(json!({
+            "ret_code": 0,
+            "business_en_cn": [
+                {"refresh_type": 0, "tabname_cn": "热门搜索", "tabname_en": "hotkey"},
+                {"refresh_type": 0, "tabname_cn": "微博热搜", "tabname_en": "weibo"},
+                {"refresh_type": 0, "tabname_cn": "抖音热搜", "tabname_en": "tiktok"}
+            ],
+            "map_business_hotkey": {
+                "hotkey": {
+                    "tabname_cn": "热门搜索",
+                    "tabname_en": "hotkey",
+                    "hotkey_time": "202612121621",
+                    "search_ext": "{\"region_id\":4}",
+                    "show_order": 1,
+                    "vec_hotkey": [
+                        {
+                            "query": "慌啥子嘛",
+                            "description": "本周飙升黑马",
+                            "hotkey_id": "3.2.2.0:慌啥子嘛",
+                            "jump_url": "",
+                            "pic_url": "",
+                            "score": "1046103",
+                            "search_ext": "{\"region_id\":4,\"region_subid\":\"hotkey\"}",
+                            "kind": 2,
+                            "need_top": 1
+                        }
+                    ]
+                },
+                "weibo": {
+                    "tabname_cn": "微博热搜",
+                    "tabname_en": "weibo",
+                    "vec_hotkey": []
+                }
+            }
+        }))
+        .expect("hotkey response should deserialize");
+
+        assert_eq!(response.ret_code, 0);
+        assert_eq!(response.businesses.len(), 3);
+        assert_eq!(response.businesses[0].tab_en, "hotkey");
+        assert_eq!(response.businesses[0].tab_cn, "热门搜索");
+
+        let hot = response.hotkeys_of("hotkey");
+        assert_eq!(hot.len(), 1);
+        assert_eq!(hot[0].query, "慌啥子嘛");
+        assert_eq!(hot[0].score, "1046103");
+        assert_eq!(hot[0].need_top, 1);
+        assert_eq!(
+            response.by_business["hotkey"].hotkey_time,
+            "202612121621".to_owned()
+        );
+
+        assert!(response.hotkeys_of("weibo").is_empty());
+        assert!(response.hotkeys_of("audiobook").is_empty());
     }
 }

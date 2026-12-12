@@ -812,3 +812,28 @@ async fn recommend_autoplay_rejects_out_of_range_amount() {
         .is_err());
 }
 
+#[tokio::test]
+async fn search_hotkey_all_business_contract() {
+    let base = spawn_strict(Expect {
+        module: "music.musicsearch.HotkeyService",
+        method: "GetHotkeyAllBusinessForQQMusicMobile",
+        param_ok: |p| p.as_object().is_some_and(|o| o.is_empty()),
+        comm_ok: android_comm_ok,
+        body: r#"{"code":0,"req_0":{"code":0,"data":{
+            "ret_code":0,
+            "business_en_cn":[{"refresh_type":0,"tabname_cn":"热门搜索","tabname_en":"hotkey"}],
+            "map_business_hotkey":{"hotkey":{
+                "tabname_cn":"热门搜索","tabname_en":"hotkey","hotkey_time":"202612121621",
+                "search_ext":"{}","show_order":1,
+                "vec_hotkey":[{"query":"慌啥子嘛","description":"本周飙升黑马","hotkey_id":"3.2.2.0:x",
+                               "jump_url":"","pic_url":"","score":"1046103","search_ext":"{}",
+                               "kind":2,"need_top":1}]
+            }}
+        }}}"#,
+    })
+    .await;
+    let search = SearchApi::new(Arc::new(android_ctx(&base)));
+    let resp = search.get_hotkey_all_business().await.unwrap();
+    assert_eq!(resp.businesses.len(), 1);
+    assert_eq!(resp.hotkeys_of("hotkey")[0].query, "慌啥子嘛");
+}
