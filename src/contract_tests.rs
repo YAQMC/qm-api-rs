@@ -650,3 +650,125 @@ async fn business_error_code_preserved_in_contract() {
         .unwrap();
     assert_eq!(reply.code, 104003);
 }
+
+#[tokio::test]
+async fn song_relate_info_contract() {
+    let base = spawn_strict(Expect {
+        module: "music.musichallSong.SongDetailSvr",
+        method: "GetRelateInfo",
+        param_ok: |p| {
+            p.get("songMid").and_then(Value::as_str) == Some("0039MnYb0qxYhV")
+                && p.get("simple").and_then(Value::as_i64) == Some(1)
+        },
+        comm_ok: android_comm_ok,
+        body: r#"{"code":0,"req_0":{"code":0,"data":{
+            "title":"晴天()","subTitle":"()","desc":"校园怀旧风","background":"创作灵感",
+            "company":"杰威尔音乐有限公司","genre":"POP流行","langType":"国语",
+            "pubTime":"2003-07-31 00:00:00","show":1,
+            "awards":[{"id":0,"name":"最佳歌曲奖","url":""}],
+            "authors":[
+                {"authorID":4558,"authorMid":"0025NhlN2yWrP4","authorType":0,"name":"周杰伦","transName":"Jay Chou"},
+                {"authorID":10666779,"authorMid":"0001MSeK0tLpIT","authorType":11,"name":"林怡凤","transName":""}
+            ]
+        }}}"#,
+    })
+    .await;
+    let song = SongApi::new(Arc::new(android_ctx(&base)));
+    let resp = song.get_relate_info("0039MnYb0qxYhV", true).await.unwrap();
+    assert_eq!(resp.genre, "POP流行");
+    assert_eq!(resp.author_names(0), vec!["周杰伦".to_owned()]);
+    assert_eq!(resp.author_names(11), vec!["林怡凤".to_owned()]);
+}
+
+#[tokio::test]
+async fn song_genre_contract() {
+    let base = spawn_strict(Expect {
+        module: "music.recommend.TrackRelationServer",
+        method: "GetSongGenre",
+        param_ok: |p| p.get("songid").and_then(Value::as_i64) == Some(97773),
+        comm_ok: android_comm_ok,
+        body: r#"{"code":0,"req_0":{"code":0,"data":{
+            "abt":"","genres":[{"id":325,"name":"Ballad Pop","from_type":0,"lp_url":"qqmusic://x","scheme":""}]
+        }}}"#,
+    })
+    .await;
+    let song = SongApi::new(Arc::new(android_ctx(&base)));
+    let resp = song.get_genre(97773).await.unwrap();
+    assert_eq!(resp.genres[0].name, "Ballad Pop");
+}
+
+#[tokio::test]
+async fn song_bullets_contract() {
+    let base = spawn_strict(Expect {
+        module: "music.bullet.BulletSrv",
+        method: "GetFeedBullets",
+        param_ok: |p| {
+            p.get("subjectId").and_then(Value::as_str) == Some("0039MnYb0qxYhV")
+                && p.get("subjectType").and_then(Value::as_i64) == Some(0)
+                && p.get("startTime").and_then(Value::as_i64) == Some(60)
+                && p.get("isNeedVip").and_then(Value::as_i64) == Some(1)
+        },
+        comm_ok: android_comm_ok,
+        body: r#"{"code":0,"req_0":{"code":0,"data":{
+            "subjectId":"0039MnYb0qxYhV","subjectType":0,"startTime":60,"endTime":299,
+            "total":210,"hasMore":1,"vip":null,
+            "normal":[{"id":"b1","content":"hi","offset":61,"ts":1,"type":0,"contentType":0,
+                       "hot":0,"isFav":0,"isOper":0,
+                       "usr":{"nick":"n","avatar":"a","uin":1,"isVip":0,"vipLevel":0,"isSuperVip":0,"hasMedal":0},
+                       "bubble":{"pic":"p","picBig":"pb","picSmall":"ps"}}]
+        }}}"#,
+    })
+    .await;
+    let song = SongApi::new(Arc::new(android_ctx(&base)));
+    let resp = song.get_bullets("0039MnYb0qxYhV", 60).await.unwrap();
+    assert_eq!(resp.total, 210);
+    assert_eq!(resp.normal[0].offset, 61);
+    assert_eq!(resp.normal[0].bubble.pic_small, "ps");
+}
+
+#[tokio::test]
+async fn song_bullets_count_contract() {
+    let base = spawn_strict(Expect {
+        module: "music.bullet.BulletSrv",
+        method: "GetBulletsCnt",
+        param_ok: |p| {
+            p.get("subjectId").and_then(Value::as_str) == Some("0039MnYb0qxYhV")
+                && p.get("subjectType").and_then(Value::as_i64) == Some(0)
+        },
+        comm_ok: android_comm_ok,
+        body: r#"{"code":0,"req_0":{"code":0,"data":{
+            "cnt":178074,"jumpurl":"http://y.qq.com/song_gift_rank.html","msg":""
+        }}}"#,
+    })
+    .await;
+    let song = SongApi::new(Arc::new(android_ctx(&base)));
+    let resp = song.get_bullets_count("0039MnYb0qxYhV").await.unwrap();
+    assert_eq!(resp.cnt, 178_074);
+}
+
+#[tokio::test]
+async fn song_listening_entrance_contract() {
+    let base = spawn_strict(Expect {
+        module: "music.listening.ListeningSvr",
+        method: "QueryListeningEntrance",
+        param_ok: |p| {
+            p.get("songID").and_then(Value::as_i64) == Some(97773)
+                && p.get("songType").and_then(Value::as_i64) == Some(0)
+                && p.get("from").and_then(Value::as_i64) == Some(101)
+        },
+        comm_ok: android_comm_ok,
+        body: r#"{"code":0,"req_0":{"code":0,"data":{
+            "cnt":20296,"cntText":"20296人在听","cntMessage":"","isValid":1,
+            "message":{"mID":"m1","mType":10,"title":"刚刚说 ","message":"看不见",
+                       "user":{"avatar":"a","eUin":"eu","name":"雨落心间"}},
+            "users":[{"avatar":"a1","eUin":"eu1","name":"不语"}]
+        }}}"#,
+    })
+    .await;
+    let song = SongApi::new(Arc::new(android_ctx(&base)));
+    let resp = song.get_listening_entrance(97773).await.unwrap();
+    assert_eq!(resp.cnt, 20_296);
+    assert_eq!(resp.message.user.name, "雨落心间");
+    assert_eq!(resp.users[0].name, "不语");
+}
+

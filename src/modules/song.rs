@@ -627,6 +627,97 @@ impl SongApi {
         Ok(serde_json::from_value(data)?)
     }
 
+    /// 获取歌曲百科 (`GetRelateInfo`).
+    ///
+    /// 比 `get_detail` 多出创作背景、获奖、唱片公司、曲风/语种文本以及词曲编作者分工。
+    /// `simple` 为真时向服务端要精简描述。
+    pub async fn get_relate_info(&self, mid: &str, simple: bool) -> Result<GetRelateInfoResponse> {
+        let mut param = json!({ "songMid": mid });
+        if simple {
+            param["simple"] = json!(1);
+        }
+        let data = self
+            .base
+            .cgi(
+                "music.musichallSong.SongDetailSvr",
+                "GetRelateInfo",
+                param,
+                RequestOptions::default(),
+            )
+            .await?;
+        Ok(serde_json::from_value(data)?)
+    }
+
+    /// 获取歌曲曲风标签 (`GetSongGenre`).
+    pub async fn get_genre(&self, songid: i64) -> Result<GetSongGenreResponse> {
+        let data = self
+            .base
+            .cgi(
+                "music.recommend.TrackRelationServer",
+                "GetSongGenre",
+                json!({ "songid": songid }),
+                RequestOptions::default(),
+            )
+            .await?;
+        Ok(serde_json::from_value(data)?)
+    }
+
+    /// 获取歌曲弹幕 (`GetFeedBullets`), `start_time_sec` 为播放进度秒数。
+    ///
+    /// 普通歌曲的 `subjectType` 固定为 0; MV 弹幕用 250/251, 由调用方另行扩展。
+    pub async fn get_bullets(
+        &self,
+        subject_id: &str,
+        start_time_sec: u32,
+    ) -> Result<GetFeedBulletsResponse> {
+        let data = self
+            .base
+            .cgi(
+                "music.bullet.BulletSrv",
+                "GetFeedBullets",
+                json!({
+                    "subjectId": subject_id,
+                    "subjectType": 0,
+                    "startTime": start_time_sec,
+                    "isNeedVip": 1,
+                }),
+                RequestOptions::default(),
+            )
+            .await?;
+        Ok(serde_json::from_value(data)?)
+    }
+
+    /// 获取弹幕累计互动数 (`GetBulletsCnt`).
+    pub async fn get_bullets_count(&self, subject_id: &str) -> Result<GetBulletsCountResponse> {
+        let data = self
+            .base
+            .cgi(
+                "music.bullet.BulletSrv",
+                "GetBulletsCnt",
+                json!({ "subjectId": subject_id, "subjectType": 0 }),
+                RequestOptions::default(),
+            )
+            .await?;
+        Ok(serde_json::from_value(data)?)
+    }
+
+    /// 查询“正在听”入口 (`QueryListeningEntrance`): 在线人数、留言卡片与听众头像。
+    pub async fn get_listening_entrance(
+        &self,
+        songid: i64,
+    ) -> Result<QueryListeningEntranceResponse> {
+        let data = self
+            .base
+            .cgi(
+                "music.listening.ListeningSvr",
+                "QueryListeningEntrance",
+                json!({ "songID": songid, "songType": 0, "from": 101 }),
+                RequestOptions::default(),
+            )
+            .await?;
+        Ok(serde_json::from_value(data)?)
+    }
+
     /// 获取歌曲制作人信息.
     pub async fn get_producer(&self, value: &str) -> Result<GetProducerResponse> {
         let param = if value.chars().all(|c| c.is_ascii_digit()) && !value.is_empty() {
