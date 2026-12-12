@@ -351,3 +351,100 @@ pub struct MinisterRecommendations {
     /// 只保留带真实歌单 id 的卡片; 游戏/活动入口已被过滤掉.
     pub shortcuts: Vec<HomeModuleCard>,
 }
+
+/// 自动续播候选 (`music.recommend.AutoPlayServer/GetAutoPlayList` 的 `vecSong[]`).
+///
+/// `track` 是完整曲目; `extra.trace` 等推荐埋点不进入模型.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct AutoPlayItem {
+    pub track: Song,
+    /// 服务端下发的播放量文案, 例如 `2000w+`.
+    #[serde(alias = "songColCnt")]
+    pub song_col_cnt: String,
+    /// 曲目标签; 服务端常回 `null`.
+    pub tags: Option<Vec<String>>,
+}
+
+/// 自动续播响应: 按当前队列续推的候选曲目, 单次最多 50 首.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct GetAutoPlayListResponse {
+    #[serde(alias = "ret_code", alias = "retcode")]
+    pub ret_code: i64,
+    pub msg: String,
+    #[serde(alias = "vecSong")]
+    pub vec_song: Vec<AutoPlayItem>,
+}
+
+impl GetAutoPlayListResponse {
+    /// 取出候选曲目, 丢掉推荐埋点.
+    pub fn songs(&self) -> Vec<Song> {
+        self.vec_song
+            .iter()
+            .map(|item| item.track.clone())
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn autoplay_list_parses_tracks_and_play_counts() {
+        let response: GetAutoPlayListResponse = serde_json::from_value(json!({
+            "retcode": 0,
+            "msg": "",
+            "vecSong": [
+                {
+                    "songColCnt": "2000w+",
+                    "tags": null,
+                    "ext": null,
+                    "extra": {"abt": "508_0", "trace": "ai_auto_rq"},
+                    "track": {
+                        "id": 718475,
+                        "mid": "0027oMO61wWi55",
+                        "name": "发如雪",
+                        "title": "发如雪",
+                        "subtitle": "",
+                        "type": 1,
+                        "interval": 299,
+                        "singer": [{"id": 4558, "mid": "0025NhlN2yWrP4", "name": "周杰伦"}],
+                        "album": {"id": 10839, "mid": "000MkMni19ClKG", "name": "十一月的萧邦"}
+                    }
+                },
+                {
+                    "songColCnt": "100w+",
+                    "tags": ["治愈"],
+                    "track": {"id": 2, "mid": "002mid", "name": "Second", "title": "Second"}
+                }
+            ]
+        }))
+        .expect("autoplay response should deserialize");
+
+        assert_eq!(response.ret_code, 0);
+        assert_eq!(response.vec_song.len(), 2);
+        assert_eq!(response.vec_song[0].song_col_cnt, "2000w+");
+        assert!(response.vec_song[0].tags.is_none());
+        assert_eq!(
+            response.vec_song[1].tags.as_deref(),
+            Some(["治愈".to_owned()].as_slice())
+        );
+
+        let songs = response.songs();
+        assert_eq!(songs.len(), 2);
+        assert_eq!(songs[0].mid, "0027oMO61wWi55");
+        assert_eq!(songs[0].name, "发如雪");
+        assert_eq!(songs[0].interval, 299);
+    }
+
+    #[test]
+    fn autoplay_list_tolerates_empty_body() {
+        let response: GetAutoPlayListResponse =
+            serde_json::from_value(json!({})).expect("empty body should deserialize");
+        assert_eq!(response.ret_code, 0);
+        assert!(response.songs().is_empty());
+    }
+}

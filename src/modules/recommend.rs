@@ -29,6 +29,8 @@ const HOME_ENTRY_SHELF_ID_I64: i64 = 301;
 const HOME_ENTRY_PLAYLIST_CARD_TYPE: i64 = 500;
 
 const MAX_RECOMMEND_BATCH: u32 = 30;
+/// `GetAutoPlayList` 单次可取的候选曲目上限 (服务端截断值).
+pub const MAX_AUTOPLAY_AMOUNT: u32 = 50;
 const MAX_RECOMMEND_SEED_IDS: usize = 100;
 const DAILY_RECOMMENDATION_PAGE: &str = "https://c.y.qq.com/node/musicmac/v6/index.html";
 const DAILY_RECOMMENDATION_LABEL: &str = "今日私享";
@@ -215,6 +217,33 @@ impl RecommendApi {
             )
             .await?;
         require_object_array(&data, "tracks", "recommend.guess.tracks")?;
+        Ok(serde_json::from_value(data)?)
+    }
+
+    /// 获取自动续播候选 (`GetAutoPlayList`).
+    ///
+    /// 与 `get_guess_recommend` 的电台流互补: 这里按调用方给出的当前队列续推完整曲目,
+    /// 单次最多 [`MAX_AUTOPLAY_AMOUNT`] 首。`song_ids` 建议传最近播放的 1–3 首。
+    pub async fn get_autoplay(
+        &self,
+        song_ids: &[i64],
+        amount: u32,
+    ) -> Result<GetAutoPlayListResponse> {
+        if !(1..=MAX_AUTOPLAY_AMOUNT).contains(&amount) {
+            return Err(QmError::ValueError(format!(
+                "autoplay amount must be between 1 and {MAX_AUTOPLAY_AMOUNT}"
+            )));
+        }
+        validate_seed_count(song_ids.len())?;
+        let data = self
+            .base
+            .cgi(
+                "music.recommend.AutoPlayServer",
+                "GetAutoPlayList",
+                json!({ "from": 0, "vecSong": song_ids, "amount": amount }),
+                RequestOptions::default(),
+            )
+            .await?;
         Ok(serde_json::from_value(data)?)
     }
 

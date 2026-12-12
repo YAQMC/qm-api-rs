@@ -772,3 +772,43 @@ async fn song_listening_entrance_contract() {
     assert_eq!(resp.users[0].name, "不语");
 }
 
+#[tokio::test]
+async fn recommend_autoplay_contract() {
+    let base = spawn_strict(Expect {
+        module: "music.recommend.AutoPlayServer",
+        method: "GetAutoPlayList",
+        param_ok: |p| {
+            p.get("from").and_then(Value::as_i64) == Some(0)
+                && p.get("amount").and_then(Value::as_i64) == Some(20)
+                && p.get("vecSong")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(Value::as_i64).collect::<Vec<_>>())
+                    == Some(vec![97773, 718475])
+        },
+        comm_ok: android_comm_ok,
+        body: r#"{"code":0,"req_0":{"code":0,"data":{
+            "retcode":0,"msg":"",
+            "vecSong":[{
+                "songColCnt":"2000w+","tags":null,"ext":null,"extra":{"trace":"t"},
+                "track":{"id":718475,"mid":"0027oMO61wWi55","name":"发如雪","title":"发如雪","interval":299}
+            }]
+        }}}"#,
+    })
+    .await;
+    let recommend = RecommendApi::new(Arc::new(android_ctx(&base)));
+    let resp = recommend.get_autoplay(&[97773, 718475], 20).await.unwrap();
+    assert_eq!(resp.ret_code, 0);
+    assert_eq!(resp.songs()[0].mid, "0027oMO61wWi55");
+    assert_eq!(resp.vec_song[0].song_col_cnt, "2000w+");
+}
+
+#[tokio::test]
+async fn recommend_autoplay_rejects_out_of_range_amount() {
+    let recommend = RecommendApi::new(Arc::new(android_ctx("http://127.0.0.1:1")));
+    assert!(recommend.get_autoplay(&[97773], 0).await.is_err());
+    assert!(recommend
+        .get_autoplay(&[97773], crate::modules::recommend::MAX_AUTOPLAY_AMOUNT + 1)
+        .await
+        .is_err());
+}
+

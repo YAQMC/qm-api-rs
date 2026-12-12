@@ -448,6 +448,7 @@ comment.raw_update_hot_comment(param, credential) -> Value   // 更新热评状�
 ```rust
 recommend.get_home_feed(page, direction, s_num, v_cache) -> RecommendFeedCardResponse
 recommend.get_guess_recommend(credential) -> GuessRecommendResponse
+recommend.get_autoplay(song_ids: &[i64], amount) -> GetAutoPlayListResponse  // 队列续推, 单次上限 50
 recommend.get_guess_recommend_with_request(request, credential) -> GuessRecommendResponse
 recommend.get_radar_recommend(page) -> RadarRecommendResponse
 recommend.get_radar_recommend_with_request(request, credential) -> RadarRecommendResponse
@@ -467,6 +468,8 @@ recommend.get_minister_recommendations_detailed_with_credential(seen_ids, creden
 1. `get_home_feed_modules(seen_ids)` 拉整页 feed（`direction/page/client_time/v_uniq/ext{has_login,bluetooth}`，Android comm），每个楼层的 `HomeModule::module_id` 取自 `extra_info.moduleID`；
 2. 取推荐歌曲那一层（shelf `207`，或任意 `minister@…` 模块），其 `module_id` 可能是 `minister@1@<种子歌曲id>`、`minister@5@liked_songs`、`minister@24@new_user_songs` 等，**标题也随之变化**；
 3. “换一批”时用该 `module_id` + shelf id 调 `get_home_module`（`refresh_info` 协议）。
+
+`get_autoplay` 与 `get_guess_recommend`（电台流）互补：传入当前队列最近的 1–3 首 songid，服务端按队列续推完整曲目，单次上限 `modules::recommend::MAX_AUTOPLAY_AMOUNT = 50`；`GetAutoPlayListResponse::songs()` 直接取曲目列表，`song_col_cnt` 是播放量文案（如 `2000w+`）。
 
 `get_minister_recommendations_detailed` 已按此实现：先读整页 feed 的 207 楼层，缺失时才退回硬编码的 `minister@5@liked_songs` 刷新。该接口固定按 Android 平台构造 comm/UA：Web 布局下服务端不会下发 minister 楼层（shelf 207）。`get_minister_recommendations` 是其上的便捷封装：去重后批量补全为完整 `Song`；`get_minister_recommendations_detailed` 额外返回服务端下发的楼层标题，供宿主直接展示真实文案。标题按手机端规则拼成：`HomeModule::display_title()` = `title_template.replaceFirst("{String}", title_content)`，例如 `title_template = "「{String}」，这是你的惊喜好歌✨"`、`title_content = "昵称"` → `「昵称」，这是你的惊喜好歌✨`；`title_content` 也可能是歌手名、歌名或纯文案（此时模板无占位符）。原始字段分别保留在 `HomeModule::title_template` 与 `HomeModule::title` 中。
 
