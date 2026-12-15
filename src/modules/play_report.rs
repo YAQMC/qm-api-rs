@@ -15,7 +15,7 @@ use std::io::{Read as _, Write as _};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::ApiModule;
-use crate::context::AndroidSession;
+use crate::context::{merge_cookie_headers, AndroidSession};
 use crate::error::{QmError, Result};
 use crate::models::play_report::{
     PlayDurationReportRequest, PlayDurationReportResponse, PlayDurationScene,
@@ -98,18 +98,23 @@ impl PlayReportApi {
         let body = gzip(xml.as_bytes())?;
 
         let mut transport_request = crate::TransportRequest::new(HttpMethod::Post, PLAY_REPORT_URL);
-        transport_request.headers = vec![
-            (
-                "User-Agent".into(),
-                self.base
-                    .context
-                    .version_policy
-                    .get_user_agent(Platform::Android, &device),
-            ),
-            ("Content-Encoding".into(), "gzip".into()),
-            ("Host".into(), "stat6.y.qq.com".into()),
-            ("Accept".into(), "*/*".into()),
-        ];
+        let (headers, cookies) = self.base.context.prepare_http_kwargs(
+            Some(credential),
+            vec![
+                (
+                    "User-Agent".into(),
+                    self.base
+                        .context
+                        .version_policy
+                        .get_user_agent(Platform::Android, &device),
+                ),
+                ("Content-Encoding".into(), "gzip".into()),
+                ("Host".into(), "stat6.y.qq.com".into()),
+                ("Accept".into(), "*/*".into()),
+            ],
+            Vec::new(),
+        );
+        transport_request.headers = merge_cookie_headers(headers, cookies);
         transport_request.body = HttpBody::Bytes(body);
         transport_request.retry = RetryClass::Write;
         transport_request.redirects = RedirectMode::FollowValidated;

@@ -932,7 +932,7 @@ impl ApiContext {
     }
 }
 
-fn merge_cookie_headers(
+pub(crate) fn merge_cookie_headers(
     mut headers: Vec<(String, String)>,
     cookies: Vec<(String, String)>,
 ) -> Vec<(String, String)> {

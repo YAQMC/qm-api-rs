@@ -158,6 +158,11 @@ async fn report_posts_gzip_xml_to_android_stat_gateway() {
     assert_eq!(header("Host"), Some("stat6.y.qq.com"));
     assert_eq!(header("Accept"), Some("*/*"));
     assert!(header("User-Agent").unwrap().starts_with("QQMusic "));
+    let cookie = header("Cookie").expect("Cookie");
+    assert!(cookie.contains("uin=10001"), "{cookie}");
+    assert!(cookie.contains("qqmusic_uin=10001"), "{cookie}");
+    assert!(cookie.contains("qm_keyst=synthetic-key"), "{cookie}");
+    assert!(cookie.contains("qqmusic_key=synthetic-key"), "{cookie}");
 
     let mut decoder = flate2::read::GzDecoder::new(recorded.body.as_slice());
     let mut xml = String::new();
