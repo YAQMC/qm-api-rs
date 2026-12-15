@@ -174,6 +174,16 @@ jsonpath_model!(UserFavAlbumResponse {
     failed_album_ids: "$.v_failAlbumId" => Vec<i64>,
 });
 
+/// 音乐基因头部卡片的偏好设置入口.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct MusicGenePreferences {
+    #[serde(alias = "JumpUrl")]
+    pub jump_url: String,
+    #[serde(alias = "PreferencesJumpUrl")]
+    pub preferences_jump_url: String,
+}
+
 /// 用户音乐基因页头部卡片信息.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
@@ -187,18 +197,181 @@ pub struct UserInfoCard {
     #[serde(alias = "EncryptionAccount")]
     pub encryption_account: String,
     #[serde(alias = "Preferences")]
-    pub preferences: Value,
+    pub preferences: MusicGenePreferences,
 }
 
-/// 用户听歌报告摘要.
+/// 音乐基因条目共用的展示基座 (`Base`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct MusicGeneBase {
+    #[serde(alias = "EnglishName")]
+    pub english_name: String,
+    #[serde(alias = "Id")]
+    pub id: String,
+    #[serde(alias = "KeyWord")]
+    pub key_word: String,
+    #[serde(alias = "Pic")]
+    pub pic: String,
+    #[serde(alias = "ShowType")]
+    pub show_type: i64,
+    #[serde(alias = "Slogan")]
+    pub slogan: String,
+    #[serde(alias = "TypeTitle")]
+    pub type_title: String,
+}
+
+/// 只带 `Base` 的音乐基因卡片 (时段口味 / 性格色彩 / 慢热程度 / 流派 / 歌手).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct MusicGeneCard {
+    #[serde(alias = "Base", deserialize_with = "null_as_default")]
+    pub base: MusicGeneBase,
+}
+
+/// 音乐年龄条目 (`Ages[]`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct MusicGeneAge {
+    #[serde(alias = "Base", deserialize_with = "null_as_default")]
+    pub base: MusicGeneBase,
+    #[serde(alias = "ChangeAge")]
+    pub change_age: i64,
+    #[serde(alias = "ChangeAgeTag")]
+    pub change_age_tag: String,
+}
+
+/// 耳感 BPM (`BPM`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct MusicGeneBpm {
+    #[serde(alias = "Base", deserialize_with = "null_as_default")]
+    pub base: MusicGeneBase,
+    #[serde(alias = "CardBPMActExt", deserialize_with = "null_as_default")]
+    pub card_bpm_act_ext: Vec<Value>,
+    #[serde(alias = "MaxScore")]
+    pub max_score: i64,
+    #[serde(alias = "MinScore")]
+    pub min_score: i64,
+}
+
+/// 律动感 (`Grooving`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct MusicGeneGrooving {
+    #[serde(alias = "Base", deserialize_with = "null_as_default")]
+    pub base: MusicGeneBase,
+    #[serde(alias = "Level")]
+    pub level: i64,
+}
+
+/// 人格 (`Personality`): `base.type_title` 即 MBTI (如 `INTJ`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct MusicGenePersonality {
+    #[serde(alias = "Base", deserialize_with = "null_as_default")]
+    pub base: MusicGeneBase,
+    #[serde(alias = "GuideScheme")]
+    pub guide_scheme: String,
+    #[serde(alias = "GuideTxt")]
+    pub guide_txt: String,
+    #[serde(alias = "RealMBTI", deserialize_with = "null_as_default")]
+    pub real_mbti: MusicGeneBase,
+}
+
+/// 状态指数条目 (`StatusIndex.Base[]`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct MusicGeneStatus {
+    #[serde(alias = "ChangeNum")]
+    pub change_num: i64,
+    #[serde(alias = "EnglishName")]
+    pub english_name: String,
+    #[serde(alias = "Num")]
+    pub num: i64,
+    #[serde(alias = "Pic")]
+    pub pic: String,
+    #[serde(alias = "ShowType")]
+    pub show_type: i64,
+    /// 服务端下发的是 JSON 字符串 (如 `"[]"`), 保持原样.
+    #[serde(alias = "StatusTimes")]
+    pub status_times: String,
+    #[serde(alias = "TypeTitle")]
+    pub type_title: String,
+}
+
+/// 状态指数 (`StatusIndex`): 压力值 / 孤独值 / 含糖量 / 鸡血值.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct MusicGeneStatusIndex {
+    #[serde(alias = "Base", deserialize_with = "null_as_default")]
+    pub base: Vec<MusicGeneStatus>,
+    #[serde(alias = "ShowType")]
+    pub show_type: i64,
+}
+
+/// 主描述里的引导信息 (`MainDescription.Bootstrapping`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct MusicGeneBootstrapping {
+    #[serde(alias = "JumpTitle")]
+    pub jump_title: String,
+    #[serde(alias = "LogoName")]
+    pub logo_name: String,
+    #[serde(alias = "Scheme")]
+    pub scheme: String,
+    #[serde(alias = "Title")]
+    pub title: String,
+}
+
+/// 音乐人格主文案 (`MainDescription`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct MusicGeneMainDescription {
+    #[serde(alias = "Bootstrapping", deserialize_with = "null_as_default")]
+    pub bootstrapping: MusicGeneBootstrapping,
+    #[serde(alias = "Description")]
+    pub description: String,
+}
+
+/// 深度解读占位 (`DeepseekInterpretation`), 当前服务端多回空.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct MusicGeneDeepseek {
+    #[serde(alias = "BlockPage")]
+    pub block_page: i64,
+    #[serde(alias = "Cards")]
+    pub cards: Option<Value>,
+    #[serde(alias = "IfBlock")]
+    pub if_block: bool,
+    #[serde(alias = "ReportFiled")]
+    pub report_filed: String,
+    #[serde(alias = "Tags")]
+    pub tags: Option<Value>,
+}
+
+/// 听歌报告里的单个月份统计.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct ListeningReportMonth {
+    #[serde(alias = "Month")]
+    pub month: i64,
+    #[serde(alias = "Num")]
+    pub num: i64,
+}
+
+/// 用户听歌报告摘要: 近几个月的播放数.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct ListeningReport {
-    #[serde(alias = "Report")]
-    pub report: Vec<Value>,
+    #[serde(alias = "CurrentMonth")]
+    pub current_month: i64,
+    #[serde(alias = "Report", deserialize_with = "null_as_default")]
+    pub report: Vec<ListeningReportMonth>,
+    #[serde(alias = "ShowType")]
+    pub show_type: i64,
 }
 
-/// 用户音乐基因视图响应.
+/// 用户音乐基因视图响应 (`music.recommend.UserProfileSettingSvr/GetProfileReport`).
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct UserMusicGeneResponse {
@@ -208,8 +381,36 @@ pub struct UserMusicGeneResponse {
     pub listening_report: ListeningReport,
     #[serde(alias = "SortArray")]
     pub sort_array: Vec<i64>,
+    /// 服务端下发 0/1, 不是 JSON bool.
     #[serde(alias = "IsVisitAccount")]
-    pub is_visit_account: bool,
+    pub is_visit_account: i64,
+    #[serde(alias = "Ages", deserialize_with = "null_as_default")]
+    pub ages: Vec<MusicGeneAge>,
+    #[serde(alias = "BPM")]
+    pub bpm: MusicGeneBpm,
+    #[serde(alias = "CharacterColor")]
+    pub character_color: MusicGeneCard,
+    #[serde(alias = "DeepseekInterpretation")]
+    pub deepseek_interpretation: MusicGeneDeepseek,
+    #[serde(alias = "Genres", deserialize_with = "null_as_default")]
+    pub genres: Vec<MusicGeneCard>,
+    #[serde(alias = "Grooving")]
+    pub grooving: MusicGeneGrooving,
+    #[serde(alias = "MainDescription")]
+    pub main_description: MusicGeneMainDescription,
+    /// 音乐口味标签; 服务端常回空数组, 结构未定, 保留原始值.
+    #[serde(alias = "MusicTastes", deserialize_with = "null_as_default")]
+    pub music_tastes: Vec<Value>,
+    #[serde(alias = "Personality")]
+    pub personality: MusicGenePersonality,
+    #[serde(alias = "Singers", deserialize_with = "null_as_default")]
+    pub singers: Vec<MusicGeneCard>,
+    #[serde(alias = "SlowDegrees")]
+    pub slow_degrees: MusicGeneCard,
+    #[serde(alias = "StatusIndex")]
+    pub status_index: MusicGeneStatusIndex,
+    #[serde(alias = "TimePreference")]
+    pub time_preference: MusicGeneCard,
 }
 
 /// 用户主页头部基础信息.
@@ -697,5 +898,112 @@ mod tests {
             serde_json::from_value(json!({"title": "好友排行", "tracks": null}))
                 .expect("null tracks should deserialize");
         assert!(response.tracks.is_empty());
+    }
+
+    #[test]
+    fn music_gene_decodes_every_section_with_pascal_case_keys() {
+        let response: UserMusicGeneResponse = serde_json::from_value(json!({
+            "IsVisitAccount": 0,
+            "SortArray": [90, 20, 54, 30, 70, 80, 51, 53, 40],
+            "UserInfoCard": {
+                "EncryptionAccount": "oin**", "HeadUrl": "https://example.invalid/a.jpg",
+                "NickName": "n", "Signature": "",
+                "Preferences": {"JumpUrl": "https://example.invalid/j", "PreferencesJumpUrl": "qqmusic://p"}
+            },
+            "ListeningReport": {
+                "CurrentMonth": 12, "ShowType": 10,
+                "Report": [{"Month": 7, "Num": 230}, {"Month": 12, "Num": 51}]
+            },
+            "Ages": [{
+                "Base": {"EnglishName": "", "Id": "", "KeyWord": "音乐年龄", "Pic": "p",
+                         "ShowType": 30, "Slogan": "s", "TypeTitle": "15岁"},
+                "ChangeAge": 0, "ChangeAgeTag": "岁月静好"
+            }],
+            "BPM": {
+                "Base": {"TypeTitle": "BPM 3档", "ShowType": 51},
+                "CardBPMActExt": [], "MaxScore": 114, "MinScore": 88
+            },
+            "Grooving": {"Base": {"TypeTitle": "1级"}, "Level": 2},
+            "Personality": {
+                "Base": {"TypeTitle": "INTJ", "Slogan": "神秘的「理性能力者」"},
+                "GuideScheme": "", "GuideTxt": "",
+                "RealMBTI": {"TypeTitle": ""}
+            },
+            "TimePreference": {"Base": {"TypeTitle": "日暮耳机党"}},
+            "CharacterColor": {"Base": {"TypeTitle": "水墨蓝"}},
+            "SlowDegrees": {"Base": {"TypeTitle": ""}},
+            "Genres": [{"Base": {"TypeTitle": "流行", "EnglishName": "Pop"}}],
+            "Singers": [{"Base": {"TypeTitle": "卫兰"}}, {"Base": {"TypeTitle": "imase"}}],
+            "StatusIndex": {
+                "ShowType": 90,
+                "Base": [
+                    {"ChangeNum": -3, "EnglishName": "pressure", "Num": 1, "Pic": "p1",
+                     "ShowType": 90, "StatusTimes": "[]", "TypeTitle": "压力值"},
+                    {"ChangeNum": 27, "EnglishName": "loneliness", "Num": 63, "Pic": "p2",
+                     "ShowType": 90, "StatusTimes": "[]", "TypeTitle": "孤独值"}
+                ]
+            },
+            "MainDescription": {
+                "Bootstrapping": {"JumpTitle": "", "LogoName": "", "Scheme": "", "Title": "t"},
+                "Description": "与你同是“INTJ”人格的朋友仅有罕见的3.74%。"
+            },
+            "MusicTastes": [],
+            "DeepseekInterpretation": {"BlockPage": 0, "Cards": null, "IfBlock": false, "ReportFiled": "", "Tags": null}
+        }))
+        .expect("music gene should deserialize");
+
+        assert_eq!(response.is_visit_account, 0);
+        assert_eq!(response.user_info_card.nick_name, "n");
+        assert_eq!(
+            response.user_info_card.preferences.preferences_jump_url,
+            "qqmusic://p"
+        );
+        assert_eq!(response.listening_report.current_month, 12);
+        assert_eq!(
+            response
+                .listening_report
+                .report
+                .iter()
+                .map(|m| (m.month, m.num))
+                .collect::<Vec<_>>(),
+            vec![(7, 230), (12, 51)]
+        );
+
+        assert_eq!(response.ages[0].base.type_title, "15岁");
+        assert_eq!(response.ages[0].change_age_tag, "岁月静好");
+        assert_eq!(response.bpm.base.type_title, "BPM 3档");
+        assert_eq!((response.bpm.min_score, response.bpm.max_score), (88, 114));
+        assert_eq!(response.grooving.level, 2);
+        assert_eq!(response.personality.base.type_title, "INTJ");
+        assert_eq!(response.time_preference.base.type_title, "日暮耳机党");
+        assert_eq!(response.character_color.base.type_title, "水墨蓝");
+        assert_eq!(response.genres[0].base.english_name, "Pop");
+        assert_eq!(response.singers.len(), 2);
+
+        assert_eq!(response.status_index.base.len(), 2);
+        let pressure = &response.status_index.base[0];
+        assert_eq!(pressure.type_title, "压力值");
+        assert_eq!((pressure.num, pressure.change_num), (1, -3));
+        assert_eq!(pressure.pic, "p1");
+        assert_eq!(pressure.status_times, "[]");
+
+        assert_eq!(response.main_description.bootstrapping.title, "t");
+        assert!(response
+            .main_description
+            .description
+            .starts_with("与你同是"));
+        assert!(response.music_tastes.is_empty());
+        assert!(!response.deepseek_interpretation.if_block);
+    }
+
+    #[test]
+    fn music_gene_tolerates_empty_body() {
+        let response: UserMusicGeneResponse =
+            serde_json::from_value(json!({})).expect("empty gene body should deserialize");
+        assert_eq!(response.is_visit_account, 0);
+        assert!(response.ages.is_empty());
+        assert!(response.genres.is_empty());
+        assert!(response.listening_report.report.is_empty());
+        assert!(response.main_description.description.is_empty());
     }
 }

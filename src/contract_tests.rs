@@ -914,3 +914,42 @@ async fn user_music_profile_detail_rejects_non_positive_cmd() {
         .await
         .is_err());
 }
+
+#[tokio::test]
+async fn user_music_gene_contract() {
+    let base = spawn_strict(Expect {
+        module: "music.recommend.UserProfileSettingSvr",
+        method: "GetProfileReport",
+        param_ok: |p| p.get("VisitAccount").and_then(Value::as_str) == Some("eu-1"),
+        comm_ok: android_comm_ok,
+        body: r#"{"code":0,"req_0":{"code":0,"data":{
+            "IsVisitAccount":0,
+            "SortArray":[30,70],
+            "UserInfoCard":{"NickName":"n","Preferences":{"JumpUrl":"","PreferencesJumpUrl":""}},
+            "ListeningReport":{"CurrentMonth":12,"ShowType":10,"Report":[{"Month":12,"Num":51}]},
+            "Ages":[{"Base":{"TypeTitle":"15岁"},"ChangeAge":0,"ChangeAgeTag":"岁月静好"}],
+            "Personality":{"Base":{"TypeTitle":"INTJ"}},
+            "TimePreference":{"Base":{"TypeTitle":"日暮耳机党"}},
+            "Genres":[{"Base":{"TypeTitle":"流行"}}],
+            "Singers":[{"Base":{"TypeTitle":"卫兰"}}],
+            "StatusIndex":{"ShowType":90,"Base":[{"Num":63,"ChangeNum":27,"TypeTitle":"孤独值"}]},
+            "MainDescription":{"Description":"desc"},
+            "MusicTastes":[],
+            "DeepseekInterpretation":{"BlockPage":0,"IfBlock":false}
+        }}}"#,
+    })
+    .await;
+    let ctx = android_ctx(&base);
+    ctx.set_credential(login_cred());
+    let api = UserApi::new(Arc::new(ctx));
+    let resp = api
+        .get_music_gene("eu-1", Some(&login_cred()))
+        .await
+        .unwrap();
+    assert_eq!(resp.is_visit_account, 0);
+    assert_eq!(resp.listening_report.report[0].num, 51);
+    assert_eq!(resp.personality.base.type_title, "INTJ");
+    assert_eq!(resp.ages[0].base.type_title, "15岁");
+    assert_eq!(resp.status_index.base[0].num, 63);
+    assert_eq!(resp.main_description.description, "desc");
+}

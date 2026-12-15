@@ -521,6 +521,12 @@ user.raw_get_collect_album_list(param, credential) -> Value // 收藏专辑列�
 > 均未 live 验证），默认不编译，需启用 `--features experimental`。
 > 详见 [experimental](./experimental.md)。
 
+`get_music_gene`（`music.recommend.UserProfileSettingSvr/GetProfileReport`，传目标账号的 `encuin`）返回完整的
+音乐基因：`listening_report.report` 是近几个月的 `{month, num}` 播放数，另有 `ages`（音乐年龄）、
+`personality`（MBTI）、`time_preference`（时段口味）、`genres`（流派）、`singers`（偏爱歌手）、
+`status_index`（压力/孤独/含糖/鸡血值）、`character_color`、`bpm`、`grooving`、`main_description`（人格文案）
+和原始 `music_tastes`。`is_visit_account` 是服务端下发的 0/1 整数。
+
 `get_music_profile_list` 返回若干行，每行若干卡片；`MusicProfileCard::song_ids` 是服务端排序后的歌曲 id
 （卡片只带 id），再用 `get_music_profile_detail(card.cmd, credential)` 取完整 `tracks`（已是 `Song`，周榜约
 20 KB、月/年榜约 200 KB）。`cards_with_cmd(cmd)` 可按分类筛选；同一 cmd 可能出现多张（不同年份的回忆榜、
