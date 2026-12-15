@@ -903,6 +903,41 @@ async fn user_music_profile_detail_contract() {
 }
 
 #[tokio::test]
+async fn user_music_profile_detail_with_ext_forwards_card_identity() {
+    let base = spawn_strict(Expect {
+        module: "music.individuation.UserMusicProfileSvr",
+        method: "GetUserMusicProfileDetail",
+        param_ok: |p| {
+            p.get("cmd").and_then(Value::as_i64) == Some(17)
+                && p.get("tj_report").and_then(Value::as_str) == Some("profile-track")
+                && p.get("ext")
+                    .and_then(Value::as_object)
+                    .and_then(|o| o.get("userMusicProfileSvr_year"))
+                    .and_then(Value::as_str)
+                    == Some("2024")
+        },
+        comm_ok: android_comm_ok,
+        body: r#"{"code":0,"req_0":{"code":0,"data":{
+            "title":"2024年曾经挚爱收藏","tracks":[]
+        }}}"#,
+    })
+    .await;
+    let ctx = android_ctx(&base);
+    ctx.set_credential(login_cred());
+    let api = UserApi::new(Arc::new(ctx));
+    let resp = api
+        .get_music_profile_detail_with_ext(
+            17,
+            "profile-track",
+            json!({"userMusicProfileSvr_year": "2024"}),
+            Some(&login_cred()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.title, "2024年曾经挚爱收藏");
+}
+
+#[tokio::test]
 async fn user_music_profile_detail_rejects_non_positive_cmd() {
     let api = UserApi::new(Arc::new(android_ctx("http://127.0.0.1:1")));
     assert!(api

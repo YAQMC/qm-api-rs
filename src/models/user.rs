@@ -707,7 +707,8 @@ pub struct MusicProfileStat {
 /// 听歌档案里的一张榜单 / 偏好卡片.
 ///
 /// 卡片只带 `song_ids`; 要拿完整曲目需用 [`MusicProfileCard::cmd`] 调
-/// `get_music_profile_detail`。同一 `cmd` 可能出现多次 (例如不同年份的回忆榜)。
+/// `get_music_profile_detail_with_ext` 并原样传回 `tj_report` / `ext`。
+/// 同一 `cmd` 可能出现多次 (例如不同年份的回忆榜)。
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct MusicProfileCard {

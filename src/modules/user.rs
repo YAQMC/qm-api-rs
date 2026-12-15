@@ -458,6 +458,22 @@ impl UserApi {
         cmd: i64,
         credential: Option<&Credential>,
     ) -> Result<UserMusicProfileDetailResponse> {
+        self.get_music_profile_detail_with_ext(cmd, "", json!({}), credential)
+            .await
+    }
+
+    /// 获取指定听歌档案卡片的完整曲目, 连同卡片的 `tj_report` 与 `ext`.
+    ///
+    /// 同一 `cmd` 可能对应多张卡片 (例如不同年份的回忆榜、多位偏爱歌手),
+    /// 这时的区分信息位于列表卡片的 `ext` 中。YAQMC 等宿主应把原卡片的
+    /// `tj_report` / `ext` 原样传入; 不携带时服务端会回落到该 `cmd` 的首张卡片。
+    pub async fn get_music_profile_detail_with_ext(
+        &self,
+        cmd: i64,
+        tj_report: &str,
+        ext: Value,
+        credential: Option<&Credential>,
+    ) -> Result<UserMusicProfileDetailResponse> {
         if cmd <= 0 {
             return Err(QmError::ValueError(
                 "music profile cmd must be positive".into(),
@@ -471,7 +487,7 @@ impl UserApi {
             .cgi(
                 "music.individuation.UserMusicProfileSvr",
                 "GetUserMusicProfileDetail",
-                json!({ "cmd": cmd, "tj_report": "", "ext": {} }),
+                json!({ "cmd": cmd, "tj_report": tj_report, "ext": ext }),
                 opts,
             )
             .await?;

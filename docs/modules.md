@@ -499,6 +499,7 @@ user.get_fav_mv(euin, page, num, credential) -> UserFavMvResponse
 user.get_music_gene(euin, credential) -> UserMusicGeneResponse
 user.get_music_profile_list(credential) -> UserMusicProfileListResponse      // 听歌档案总览, 需要登录
 user.get_music_profile_detail(cmd, credential) -> UserMusicProfileDetailResponse  // 某张卡的完整曲目, 需要登录
+user.get_music_profile_detail_with_ext(cmd, tj_report, ext, credential) -> UserMusicProfileDetailResponse
 user.get_dislike_list(cmd, page, lastid, credential) -> DislikeListData
 user.add_dislike(DislikeIdType::Songs /* 或 Singers / Styles */, &[values], credential) -> bool
 user.cancel_dislike(DislikeIdType, &[values], credential) -> bool
@@ -528,9 +529,9 @@ user.raw_get_collect_album_list(param, credential) -> Value // 收藏专辑列�
 和原始 `music_tastes`。`is_visit_account` 是服务端下发的 0/1 整数。
 
 `get_music_profile_list` 返回若干行，每行若干卡片；`MusicProfileCard::song_ids` 是服务端排序后的歌曲 id
-（卡片只带 id），再用 `get_music_profile_detail(card.cmd, credential)` 取完整 `tracks`（已是 `Song`，周榜约
+（卡片只带 id），再用 `get_music_profile_detail_with_ext(card.cmd, &card.tj_report, card.ext, credential)` 取完整 `tracks`（已是 `Song`，周榜约
 20 KB、月/年榜约 200 KB）。`cards_with_cmd(cmd)` 可按分类筛选；同一 cmd 可能出现多张（不同年份的回忆榜、
-多位偏爱歌手）。`cmd = 13` 的“好友排行”详情会回 `39001`，好友日榜请改用
+多位偏爱歌手），必须原样传回该卡片的 `tj_report` / `ext` 才能取到对应卡片。`cmd = 13` 的“好友排行”详情会回 `39001`，好友日榜请改用
 `sound_power.get_friend_rank`。匿名调用总览返回 `1000`，必须登录。
 
 ## account（显式账户读写边界）
