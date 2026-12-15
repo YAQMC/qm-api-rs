@@ -71,6 +71,26 @@ Web Discovery 与推荐区分合法空列表、未知卡片类型和畸形数据
 但保留上游 `total`，它不等于当前页有效条目数量。
 封面地址属于元数据，不代表下载许可；宿主仍需校验 origin、重定向和资源大小。
 
+### Android 听歌流水上报（play_report）
+
+```rust
+let mut request = client.play_report::PlayDurationReportRequest::new(97_773, 60, 269_000);
+request.vkey = "vkey".into();
+request.singer_id = 4558;
+request.co_singer = "周杰伦".into();
+client
+    .play_report
+    .report_play_duration(&request, &credential, cancellation)
+    .await?;
+```
+
+`play_report` 对应 Android 客户端在切歌/播放结束时提交的 `imusic_tj` 流水：向
+`stat6.y.qq.com/android/fcgi-bin/imusic_tj` POST gzip 压缩的 XML，响应为 5 字节前缀
+加 zlib 压缩 JSON。该接口需要登录凭证，构造 `timekey` 与 `string27` 场景统计，并固定使用
+`RetryClass::Write`，网络结果不明时不会自动重放。它只写入单曲播放时长，不读取逐条听歌历史；
+是否上报、何时上报以及去重由宿主控制。`PlayDurationReportRequest::new` 会填充与移动端一致的
+场景默认值，调用方可在上报前覆盖 `vkey`、`singer_id`、`co_singer` 等字段。
+
 ### 批量 CGI 请求
 
 多个请求合并为一次 `req_0..req_N` 调用，减少网络往返（对应参考库 `client.gather`）：

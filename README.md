@@ -80,6 +80,7 @@ cargo run --example demo
 | `client.top` | 排行榜 | `get_category`, `get_detail`, `get_web_detail` |
 | `client.discovery` | Web 发现 | `categories`, `podcasts`, `new_mvs`, `featured`, `area` |
 | `client.device_playback` | 跨端播放 | `get_other_platform_current_playlist` (只读快照)、`report_listening_music` (显式状态上报) |
+| `client.play_report` | Android 听歌流水 | `report_play_duration` (显式上报单曲播放时长，需要登录，不自动重试) |
 | `client.songlist` | 歌单 | `get_detail`, `create`, `delete`, `add_songs`, `reorder_songs`, `like_song` 等 |
 | `client.sound_power` | 音响力 | `get_detail`, `get_hugevip_rule`, `get_friend_rank`, `get_medal_entry`, `get_tasks` 等 |
 | `client.comment` | 评论 | `get_hot_comments`, `get_new_comments`, `add_comment` 等 |

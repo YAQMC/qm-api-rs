@@ -199,6 +199,7 @@ const PRODUCTION_HOSTS: &[&str] = &[
     "c.y.qq.com",
     "c6.y.qq.com",
     "api.tencentmusic.com",
+    "stat6.y.qq.com",
     "ssl.ptlogin2.qq.com",
     "ssl.ptlogin2.graph.qq.com",
     "xui.ptlogin2.qq.com",

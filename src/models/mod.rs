@@ -9,6 +9,7 @@ pub mod helper;
 pub mod login;
 pub mod lyric;
 pub mod mv;
+pub mod play_report;
 pub mod private_message;
 pub mod recommend;
 pub mod request;
