@@ -497,10 +497,17 @@ user.unfav_songlist(songlist_id, credential) -> bool             // 需要登录
 user.get_fav_album(euin, page, num, credential) -> UserFavAlbumResponse
 user.get_fav_mv(euin, page, num, credential) -> UserFavMvResponse
 user.get_music_gene(euin, credential) -> UserMusicGeneResponse
+user.get_music_profile_list(credential) -> UserMusicProfileListResponse      // 听歌档案总览, 需要登录
+user.get_music_profile_detail(cmd, credential) -> UserMusicProfileDetailResponse  // 某张卡的完整曲目, 需要登录
 user.get_dislike_list(cmd, page, lastid, credential) -> DislikeListData
 user.add_dislike(DislikeIdType::Songs /* 或 Singers / Styles */, &[values], credential) -> bool
 user.cancel_dislike(DislikeIdType, &[values], credential) -> bool
 user.cancel_all_dislike_song(credential) -> bool
+
+// 听歌档案 (music.individuation.UserMusicProfileSvr) 返回的卡片按 cmd 分类:
+//   4 周榜 / 5 月榜 / 6 年榜 / 13 好友排行
+//   3 曾经常听 / 17 年度曾经挚爱 / 19 那年本月回忆 / 20 那年本季回忆
+//   14 语种 / 15 流派 / 22 偏爱歌手 / 7..12 晨起·上午·午休·下午·夜晚·深夜最爱
 
 // 桌面客户端互操作 — Raw 透传 (schema 未 live 验证)
 user.raw_get_user_vip_info(param, credential) -> Value   // 桌面端 VIP 查询 (SRFVipQuery_V2)
@@ -513,6 +520,12 @@ user.raw_get_collect_album_list(param, credential) -> Value // 收藏专辑列�
 > （`cgi_concern_user_v2` 的 `opertype` 正反值、`AddDelFavMV` 的 cmdtype 语义
 > 均未 live 验证），默认不编译，需启用 `--features experimental`。
 > 详见 [experimental](./experimental.md)。
+
+`get_music_profile_list` 返回若干行，每行若干卡片；`MusicProfileCard::song_ids` 是服务端排序后的歌曲 id
+（卡片只带 id），再用 `get_music_profile_detail(card.cmd, credential)` 取完整 `tracks`（已是 `Song`，周榜约
+20 KB、月/年榜约 200 KB）。`cards_with_cmd(cmd)` 可按分类筛选；同一 cmd 可能出现多张（不同年份的回忆榜、
+多位偏爱歌手）。`cmd = 13` 的“好友排行”详情会回 `39001`，好友日榜请改用
+`sound_power.get_friend_rank`。匿名调用总览返回 `1000`，必须登录。
 
 ## account（显式账户读写边界）
 

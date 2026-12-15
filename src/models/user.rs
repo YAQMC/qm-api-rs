@@ -3,8 +3,9 @@
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::base::{Album, Singer, SongList, MV};
+use super::base::{Album, Singer, Song, SongList, MV};
 use crate::jsonpath_model;
+use crate::models::de::null_as_default;
 
 /// Current account profile decoded from the desktop base-info service.
 #[derive(Debug, Clone)]
@@ -487,4 +488,214 @@ pub enum MvFavAction {
     Fav = 0,
     /// 取消收藏.
     Unfav = 1,
+}
+
+/// 听歌档案统计块 (`GetUserMusicProfileList.stat` / `GetUserMusicProfileDetail.stat`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct MusicProfileStat {
+    #[serde(alias = "cacheStatus")]
+    pub cache_status: i64,
+    #[serde(alias = "cacheUpdateTime")]
+    pub cache_update_time: i64,
+    pub now: i64,
+    #[serde(alias = "sameSingerID")]
+    pub same_singer_id: i64,
+}
+
+/// 听歌档案里的一张榜单 / 偏好卡片.
+///
+/// 卡片只带 `song_ids`; 要拿完整曲目需用 [`MusicProfileCard::cmd`] 调
+/// `get_music_profile_detail`。同一 `cmd` 可能出现多次 (例如不同年份的回忆榜)。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct MusicProfileCard {
+    /// 详情接口 (`GetUserMusicProfileDetail`) 的 `cmd` 入参.
+    pub cmd: i64,
+    pub cover: String,
+    #[serde(alias = "subTitle")]
+    pub subtitle: String,
+    pub title: String,
+    /// 埋点串, 宿主一般不需要.
+    #[serde(alias = "tj_report")]
+    pub tj_report: String,
+    pub r#type: i64,
+    /// 该卡片的歌曲 id 列表; 服务端可能回 `null` (例如“好友排行”).
+    #[serde(alias = "idList", deserialize_with = "null_as_default")]
+    pub song_ids: Vec<i64>,
+    #[serde(alias = "singerID")]
+    pub singer_id: i64,
+    pub url: String,
+    pub year: i64,
+    pub ext: Option<Value>,
+}
+
+/// 听歌档案的一行 (例如“偏爱歌曲排行榜”).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct MusicProfileRow {
+    pub title: String,
+    #[serde(deserialize_with = "null_as_default")]
+    pub cards: Vec<MusicProfileCard>,
+}
+
+/// 听歌档案总览响应 (`music.individuation.UserMusicProfileSvr/GetUserMusicProfileList`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct UserMusicProfileListResponse {
+    #[serde(deserialize_with = "null_as_default")]
+    pub rows: Vec<MusicProfileRow>,
+    pub stat: MusicProfileStat,
+}
+
+impl UserMusicProfileListResponse {
+    /// 按行顺序遍历全部卡片.
+    pub fn cards(&self) -> impl Iterator<Item = &MusicProfileCard> + '_ {
+        self.rows.iter().flat_map(|row| row.cards.iter())
+    }
+
+    /// 按 `cmd` 取卡片 (可能出现多张, 例如多个年份).
+    pub fn cards_with_cmd(&self, cmd: i64) -> impl Iterator<Item = &MusicProfileCard> + '_ {
+        self.cards().filter(move |card| card.cmd == cmd)
+    }
+}
+
+/// 听歌档案单卡详情 (`music.individuation.UserMusicProfileSvr/GetUserMusicProfileDetail`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct UserMusicProfileDetailResponse {
+    #[serde(alias = "autoplayAbtID")]
+    pub autoplay_abt_id: String,
+    pub cover: String,
+    #[serde(alias = "isShowAutoplay")]
+    pub is_show_autoplay: i64,
+    pub stat: MusicProfileStat,
+    #[serde(alias = "subTitle")]
+    pub subtitle: String,
+    pub title: String,
+    #[serde(alias = "tj_report")]
+    pub tj_report: String,
+    /// 该卡片的完整曲目 (已按服务端口径排好序).
+    #[serde(deserialize_with = "null_as_default")]
+    pub tracks: Vec<Song>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn music_profile_list_parses_rows_cards_and_stats() {
+        let response: UserMusicProfileListResponse = serde_json::from_value(json!({
+            "rows": [
+                {
+                    "title": "偏爱歌曲排行榜",
+                    "cards": [
+                        {
+                            "cmd": 4, "cover": "https://example.invalid/week.jpg",
+                            "ext": null, "idList": [222530517, 329006143],
+                            "singerID": 0, "subTitle": "你的听歌周榜",
+                            "title": "你的听歌周榜", "tj_report": "15_10000225_0_11_20044_0",
+                            "type": 3, "url": "", "year": 0
+                        },
+                        {
+                            "cmd": 13, "cover": "https://example.invalid/friends.png",
+                            "ext": null, "idList": null, "singerID": 0,
+                            "subTitle": "", "title": "好友排行", "tj_report": "",
+                            "type": 3, "url": "https://example.invalid/friends", "year": 0
+                        }
+                    ]
+                },
+                {
+                    "title": "你的偏好口味",
+                    "cards": [
+                        {
+                            "cmd": 22, "cover": "https://example.invalid/singer.jpg",
+                            "ext": {"k": "v"}, "idList": [1, 2, 3], "singerID": 5021,
+                            "subTitle": "你最爱听", "title": "最近偏爱歌手卫兰",
+                            "tj_report": "", "type": 3, "url": "", "year": 0
+                        },
+                        {
+                            "cmd": 22, "cover": "https://example.invalid/singer2.jpg",
+                            "ext": null, "idList": [4], "singerID": 980851,
+                            "subTitle": "你最爱听", "title": "最近偏爱歌手imase",
+                            "tj_report": "", "type": 3, "url": "", "year": 0
+                        }
+                    ]
+                }
+            ],
+            "stat": {"cacheStatus": 2, "cacheUpdateTime": 1797301244, "now": 1797301244, "sameSingerID": 0}
+        }))
+        .expect("music profile list should deserialize");
+
+        assert_eq!(response.rows.len(), 2);
+        assert_eq!(response.cards().count(), 4);
+        assert_eq!(response.stat.cache_status, 2);
+
+        let week = response.cards_with_cmd(4).next().expect("weekly card");
+        assert_eq!(week.title, "你的听歌周榜");
+        assert_eq!(week.subtitle, "你的听歌周榜");
+        assert_eq!(week.song_ids, vec![222530517, 329006143]);
+
+        let friends = response.cards_with_cmd(13).next().expect("friend card");
+        assert!(friends.song_ids.is_empty(), "null idList becomes empty");
+        assert_eq!(friends.url, "https://example.invalid/friends");
+
+        let singers: Vec<&MusicProfileCard> = response.cards_with_cmd(22).collect();
+        assert_eq!(singers.len(), 2);
+        assert_eq!(singers[0].singer_id, 5021);
+        assert_eq!(singers[0].ext, Some(json!({"k": "v"})));
+    }
+
+    #[test]
+    fn music_profile_list_tolerates_missing_and_null_rows() {
+        for payload in [
+            json!({}),
+            json!({"rows": null}),
+            json!({"rows": [{"cards": null}]}),
+        ] {
+            let response: UserMusicProfileListResponse = serde_json::from_value(payload.clone())
+                .unwrap_or_else(|e| panic!("payload {payload} must deserialize: {e}"));
+            assert_eq!(response.cards().count(), 0, "payload {payload}");
+        }
+    }
+
+    #[test]
+    fn music_profile_detail_parses_full_tracks() {
+        let response: UserMusicProfileDetailResponse = serde_json::from_value(json!({
+            "autoplayAbtID": "32016_32016006",
+            "cover": "https://example.invalid/week.jpg",
+            "isShowAutoplay": 1,
+            "stat": {"cacheStatus": 2, "cacheUpdateTime": 1797301266, "now": 1797301266, "sameSingerID": 0},
+            "subTitle": "你的听歌周榜",
+            "title": "你的听歌周榜",
+            "tj_report": "",
+            "tracks": [
+                {
+                    "id": 222530517, "mid": "002bUURG2lNn87", "name": "Cage (NTv)(feat.Tielle)",
+                    "title": "Cage (NTv)(feat.Tielle)", "subtitle": "《机动战士高达NT》动画电影插曲",
+                    "version": 0, "type": 1, "interval": 282,
+                    "singer": [{"id": 2716822, "mid": "004femAh43yIZG", "name": "SawanoHiroyuki[nZk]"}],
+                    "album": {"id": 5274437, "mid": "000aLFiU17t7gH", "name": "narrative / NOISEofRAIN"}
+                }
+            ]
+        }))
+        .expect("music profile detail should deserialize");
+
+        assert_eq!(response.title, "你的听歌周榜");
+        assert_eq!(response.autoplay_abt_id, "32016_32016006");
+        assert_eq!(response.is_show_autoplay, 1);
+        assert_eq!(response.tracks.len(), 1);
+        assert_eq!(response.tracks[0].mid, "002bUURG2lNn87");
+        assert_eq!(response.tracks[0].interval, 282);
+    }
+
+    #[test]
+    fn music_profile_detail_tolerates_null_tracks() {
+        let response: UserMusicProfileDetailResponse =
+            serde_json::from_value(json!({"title": "好友排行", "tracks": null}))
+                .expect("null tracks should deserialize");
+        assert!(response.tracks.is_empty());
+    }
 }

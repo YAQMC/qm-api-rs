@@ -837,3 +837,80 @@ async fn search_hotkey_all_business_contract() {
     assert_eq!(resp.businesses.len(), 1);
     assert_eq!(resp.hotkeys_of("hotkey")[0].query, "慌啥子嘛");
 }
+
+#[tokio::test]
+async fn user_music_profile_list_contract() {
+    let base = spawn_strict(Expect {
+        module: "music.individuation.UserMusicProfileSvr",
+        method: "GetUserMusicProfileList",
+        param_ok: |p| p.as_object().is_some_and(|o| o.is_empty()),
+        comm_ok: android_comm_ok,
+        body: r#"{"code":0,"req_0":{"code":0,"data":{
+            "rows":[
+                {"title":"偏爱歌曲排行榜","cards":[
+                    {"cmd":4,"cover":"https://example.invalid/w.jpg","ext":null,
+                     "idList":[222530517,329006143],"singerID":0,"subTitle":"你的听歌周榜",
+                     "title":"你的听歌周榜","tj_report":"","type":3,"url":"","year":0},
+                    {"cmd":13,"cover":"","ext":null,"idList":null,"singerID":0,
+                     "subTitle":"","title":"好友排行","tj_report":"","type":3,"url":"x","year":0}
+                ]}
+            ],
+            "stat":{"cacheStatus":2,"cacheUpdateTime":1797301244,"now":1797301244,"sameSingerID":0}
+        }}}"#,
+    })
+    .await;
+    let ctx = android_ctx(&base);
+    ctx.set_credential(login_cred());
+    let api = UserApi::new(Arc::new(ctx));
+    let resp = api
+        .get_music_profile_list(Some(&login_cred()))
+        .await
+        .unwrap();
+    assert_eq!(resp.rows[0].title, "偏爱歌曲排行榜");
+    let week = resp.cards_with_cmd(4).next().unwrap();
+    assert_eq!(week.song_ids, vec![222_530_517, 329_006_143]);
+    assert!(resp.cards_with_cmd(13).next().unwrap().song_ids.is_empty());
+}
+
+#[tokio::test]
+async fn user_music_profile_detail_contract() {
+    let base = spawn_strict(Expect {
+        module: "music.individuation.UserMusicProfileSvr",
+        method: "GetUserMusicProfileDetail",
+        param_ok: |p| {
+            p.get("cmd").and_then(Value::as_i64) == Some(4)
+                && p.get("tj_report").and_then(Value::as_str) == Some("")
+                && p.get("ext").and_then(Value::as_object).is_some_and(|o| o.is_empty())
+        },
+        comm_ok: android_comm_ok,
+        body: r#"{"code":0,"req_0":{"code":0,"data":{
+            "autoplayAbtID":"32016_32016006","cover":"","isShowAutoplay":1,
+            "stat":{"cacheStatus":2,"cacheUpdateTime":1797301266,"now":1797301266,"sameSingerID":0},
+            "subTitle":"你的听歌周榜","title":"你的听歌周榜","tj_report":"",
+            "tracks":[{"id":222530517,"mid":"002bUURG2lNn87","name":"Cage","title":"Cage","interval":282}]
+        }}}"#,
+    })
+    .await;
+    let ctx = android_ctx(&base);
+    ctx.set_credential(login_cred());
+    let api = UserApi::new(Arc::new(ctx));
+    let resp = api
+        .get_music_profile_detail(4, Some(&login_cred()))
+        .await
+        .unwrap();
+    assert_eq!(resp.title, "你的听歌周榜");
+    assert_eq!(resp.tracks[0].mid, "002bUURG2lNn87");
+}
+
+#[tokio::test]
+async fn user_music_profile_detail_rejects_non_positive_cmd() {
+    let api = UserApi::new(Arc::new(android_ctx("http://127.0.0.1:1")));
+    assert!(api
+        .get_music_profile_detail(0, Some(&login_cred()))
+        .await
+        .is_err());
+    assert!(api
+        .get_music_profile_detail(-3, Some(&login_cred()))
+        .await
+        .is_err());
+}

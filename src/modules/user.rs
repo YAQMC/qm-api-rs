@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 
 use super::ApiModule;
 use crate::context::RequestOptions;
-use crate::error::Result;
+use crate::error::{QmError, Result};
 use crate::models::songlist::GetSonglistDetailResponse;
 use crate::models::user::*;
 use crate::models::Credential;
@@ -419,6 +419,59 @@ impl UserApi {
                 "music.recommend.UserProfileSettingSvr",
                 "GetProfileReport",
                 json!({ "VisitAccount": euin }),
+                opts,
+            )
+            .await?;
+        Ok(serde_json::from_value(data)?)
+    }
+
+    /// 获取当前账号的听歌档案总览 (`GetUserMusicProfileList`).
+    ///
+    /// 返回周榜 / 月榜 / 年榜、曾经常听、年度回忆、语种与流派偏好、偏爱歌手、
+    /// 各时段最爱等卡片; 每张卡片只带 `song_ids`, 完整曲目需再调
+    /// [`Self::get_music_profile_detail`]。**必须登录** (匿名返回 `1000`)。
+    pub async fn get_music_profile_list(
+        &self,
+        credential: Option<&Credential>,
+    ) -> Result<UserMusicProfileListResponse> {
+        let mut opts = RequestOptions::default();
+        opts.require_login = true;
+        opts.credential = credential.cloned();
+        let data = self
+            .base
+            .cgi(
+                "music.individuation.UserMusicProfileSvr",
+                "GetUserMusicProfileList",
+                json!({}),
+                opts,
+            )
+            .await?;
+        Ok(serde_json::from_value(data)?)
+    }
+
+    /// 获取听歌档案里某张卡片的完整曲目 (`GetUserMusicProfileDetail`).
+    ///
+    /// `cmd` 取自 [`MusicProfileCard::cmd`]; 服务端要求 `cmd > 0` (缺省或 0 会回
+    /// `39001`), 这里提前拦截。**必须登录**。
+    pub async fn get_music_profile_detail(
+        &self,
+        cmd: i64,
+        credential: Option<&Credential>,
+    ) -> Result<UserMusicProfileDetailResponse> {
+        if cmd <= 0 {
+            return Err(QmError::ValueError(
+                "music profile cmd must be positive".into(),
+            ));
+        }
+        let mut opts = RequestOptions::default();
+        opts.require_login = true;
+        opts.credential = credential.cloned();
+        let data = self
+            .base
+            .cgi(
+                "music.individuation.UserMusicProfileSvr",
+                "GetUserMusicProfileDetail",
+                json!({ "cmd": cmd, "tj_report": "", "ext": {} }),
                 opts,
             )
             .await?;
