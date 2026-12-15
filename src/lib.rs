@@ -34,6 +34,7 @@
 //! - `Client::top` —— 排行榜
 //! - `Client::songlist` —— 歌单
 //! - `Client::sound_power` —— 音响力、好友听歌榜与勋章入口
+//! - `Client::listen_report` —— 听歌报告 (主页、音乐年龄/心情、口味多样性、歌手星图等)
 //! - `Client::comment` —— 评论
 //! - `Client::recommend` —— 推荐
 //! - `Client::discovery` —— Web 分类、播客、新 MV、焦点卡和区域页

@@ -83,6 +83,7 @@ cargo run --example demo
 | `client.play_report` | Android 听歌流水 | `report_play_duration` (显式上报单曲播放时长，需要登录，不自动重试) |
 | `client.songlist` | 歌单 | `get_detail`, `create`, `delete`, `add_songs`, `reorder_songs`, `like_song` 等 |
 | `client.sound_power` | 音响力 | `get_detail`, `get_hugevip_rule`, `get_friend_rank`, `get_medal_entry`, `get_tasks` 等 |
+| `client.listen_report` | 听歌报告 | `get_home`, `get_overview`, `get_listen_age`, `get_mood_report`, `get_taste_diversity`, `get_star_atlas`, `get_lyric_keyword`, `get_listen_time`, `get_moment_cards_by_date` 等 |
 | `client.comment` | 评论 | `get_hot_comments`, `get_new_comments`, `add_comment` 等 |
 | `client.recommend` | 推荐 | `get_web_home_feed`, `get_web_songlists`, `get_web_newsongs`, `get_home_feed_modules`, `get_home_module`, `get_minister_recommendations`；原有 Home / Guess / Radar / Daily 接口保持兼容 |
 | `client.user` | 用户 | `get_homepage`, `get_vip_info`, `get_created_songlist`, `fav_songlist`, `add_dislike(DislikeIdType)` 等 |

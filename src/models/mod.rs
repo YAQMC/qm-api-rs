@@ -6,6 +6,7 @@ pub mod comment;
 pub mod device_playback;
 pub mod discovery;
 pub mod helper;
+pub mod listen_report;
 pub mod login;
 pub mod lyric;
 pub mod mv;

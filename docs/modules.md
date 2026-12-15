@@ -444,6 +444,35 @@ sound_power.get_tasks_with(act_id, Option<&[String]>, credential) -> ActTaskModu
 该模块所有请求都需要登录。`credential` 为 `Some` 时使用该显式账户，不会切换或修改 `Client` 的默认账户；
 为 `None` 时使用客户端当前凭证。点赞和隐私设置是写操作，调用方应自行防止重复提交。
 
+## listen_report（听歌报告）
+
+```rust
+listen_report.get_home(date: Option<&str>, credential) -> ListenReportHomeResponse
+listen_report.get_overview(credential) -> ListenReportOverviewResponse
+listen_report.get_listen_age(credential) -> ListenReportAgeResponse
+listen_report.get_mood_report(credential) -> ListenReportMoodResponse
+listen_report.get_mood_curve(month: Option<&str>, credential) -> ListenReportMoodCurveResponse
+listen_report.get_taste_diversity(credential) -> ListenReportTasteDiversityResponse
+listen_report.get_taste_diversity_trends(credential) -> ListenReportTasteDiversityTrendsResponse
+listen_report.get_star_atlas(credential) -> ListenReportStarAtlasResponse
+listen_report.get_star_atlas_singer_detail(singer_id: i64, credential) -> ListenReportStarAtlasSingerDetailResponse
+listen_report.get_lyric_keyword(credential) -> ListenReportLyricKeywordResponse
+listen_report.get_listen_time(select_type: Option<i64>, credential) -> ListenReportListenTimeResponse
+listen_report.get_included_devices(credential) -> ListenReportIncludedDevicesResponse
+listen_report.get_moment_cards_by_date(date: Option<&str>, credential) -> ListenReportMomentCardsResponse
+listen_report.get_play_curve(start_date: Option<&str>, end_date: Option<&str>, credential) -> ListenReportPlayCurveResponse
+```
+
+对应官方新版听歌报告 H5（`i2.y.qq.com/n3/client/pages/listen_report_new/`）使用的
+`music.individuation.*` 接口，全部需要登录；`credential` 语义与 `sound_power` 相同。
+`date` / `start_date` / `end_date` 接受 8 位 `YYYYMMDD`（也接受 `YYYY-MM-DD`，会规整为 8 位；
+主页传 6 位 `YYYYMM` 服务端会返回 `code=1`），`month` 接受 6 位 `YYYYMM`。
+`get_home` 返回主页全部卡片（音乐年龄 / 心情 / 听歌时长 / 口味多样性 / 今日音乐时刻 / 听歌护照 /
+歌手星图 / 月度之歌 / 月度艺人 / 歌词关键词 / 口味相似度 / 我的轨迹 / 听力报告 / 听歌画像等）。
+
+> 口味相似度详情（`TasteSimilaritySvr/*`）、听歌护照（`ListenPassportSvr/*`）与
+> `GetListenReportHomeShare` 在登录态下仍返回 `500031`，暂未封装。
+
 ## comment（评论）
 
 ```rust
