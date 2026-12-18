@@ -670,6 +670,23 @@ impl SongApi {
         subject_id: &str,
         start_time_sec: u32,
     ) -> Result<GetFeedBulletsResponse> {
+        self.get_bullets_with_cancellation(
+            subject_id,
+            start_time_sec,
+            crate::CancellationToken::new(),
+        )
+        .await
+    }
+
+    /// 获取歌曲弹幕, 并允许在读取/解析期间取消请求。
+    pub async fn get_bullets_with_cancellation(
+        &self,
+        subject_id: &str,
+        start_time_sec: u32,
+        cancellation: crate::CancellationToken,
+    ) -> Result<GetFeedBulletsResponse> {
+        let mut options = RequestOptions::default();
+        options.cancellation = cancellation;
         let data = self
             .base
             .cgi(
@@ -681,7 +698,7 @@ impl SongApi {
                     "startTime": start_time_sec,
                     "isNeedVip": 1,
                 }),
-                RequestOptions::default(),
+                options,
             )
             .await?;
         Ok(serde_json::from_value(data)?)

@@ -308,6 +308,7 @@ song.get_producer(value) -> GetProducerResponse
 song.get_relate_info(mid, simple: bool) -> GetRelateInfoResponse   // 歌曲百科: 创作背景/获奖/公司/曲风/语种/词曲编分工
 song.get_genre(songid) -> GetSongGenreResponse                     // 曲风标签 (id/name/跳转 scheme)
 song.get_bullets(subject_id, start_time_sec) -> GetFeedBulletsResponse   // 歌曲弹幕, 按播放秒数分批
+song.get_bullets_with_cancellation(subject_id, start_time_sec, token) -> GetFeedBulletsResponse
 song.get_bullets_count(subject_id) -> GetBulletsCountResponse      // 弹幕累计互动数
 song.get_listening_entrance(songid) -> QueryListeningEntranceResponse    // “正在听”: 在线人数/留言/听众头像
 
@@ -341,7 +342,7 @@ song.raw_get_url_vkey(param) -> Value                      // 桌面端下载链
 手机端数据接口要点：
 
 - `get_relate_info` 的 `authors[].author_type` 是职责码（0 演唱 / 1 作曲 / 11 作词），用 `GetRelateInfoResponse::author_names(author_type)` 直接取名单；单曲一次请求，建议缓存。
-- `get_bullets` 的 `subjectId` 传歌曲 mid（`subjectType` 固定 0），`startTime` 是播放进度秒数；单次响应可达数百 KB，按 `has_more` / `offset` 分段拉取。MV 弹幕走同一服务，`subjectId` 传 MV vid、`subjectType` 用 250/251，暂未封装。
+- `get_bullets` 的 `subjectId` 传歌曲 mid（`subjectType` 固定 0），`startTime` 是播放进度秒数；单次响应可达数百 KB，按 `endTime` 分段拉取。曲末之后服务端会返回 `normal: null`（已按空数组处理），且 `hasMore` 仍可能为 1，不能单靠它判断结束；应结合歌曲时长与 `endTime` 停止。MV 弹幕走同一服务，`subjectId` 传 MV vid、`subjectType` 用 250/251，暂未封装。
 - `get_listening_entrance` 的 `message` 常回空对象，模型已容错；`cnt` 实时变化。
 
 `SongFileInfo` 构建器：
