@@ -27,6 +27,9 @@ pub struct SongSearch {
     pub new_status: i64,
     pub protect: i64,
     pub relatedword_group: Value,
+    /// 搜索条目角标: 11 = 原唱 (官方客户端据此展示“原唱”标签).
+    #[serde(default)]
+    pub tag: i64,
 }
 
 /// 搜索场景下的专辑详尽模型.
@@ -454,6 +457,26 @@ impl GetHotkeyAllBusinessResponse {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn song_search_tracks_the_original_tag() {
+        let response: SearchByTypeResponse = serde_json::from_value(json!({
+            "body": {
+                "item_song": [{
+                    "mid": "SONG_MID",
+                    "name": "起风了 (旧版)",
+                    "title": "起风了 (旧版)",
+                    "subtitle": "原曲：《ヤキモチ》—高桥优",
+                    "tag": 11
+                }]
+            }
+        }))
+        .expect("search response should deserialize");
+
+        assert_eq!(response.song.len(), 1);
+        assert_eq!(response.song[0].tag, 11);
+        assert_eq!(response.song[0].base.subtitle, "原曲：《ヤキモチ》—高桥优");
+    }
 
     #[test]
     fn mv_search_accepts_string_identifiers() {

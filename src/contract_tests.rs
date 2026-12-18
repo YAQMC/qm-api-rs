@@ -145,7 +145,7 @@ async fn search_contract_checks_module_method_param() {
         body: r#"{"code":0,"req_0":{"code":0,"data":{
             "meta":{"searchid":"sid-1","perpage":5,"nextpage":2,"estimate_sum":1,"sum":1},
             "body":{"item_song":[{
-                "id":1,"mid":"001X3HEN1oK0Jr","name":"晴天","title":"晴天","subtitle":"",
+                "id":1,"mid":"001X3HEN1oK0Jr","name":"晴天","title":"晴天","subtitle":"","tag":11,
                 "singer":[{"id":6452,"mid":"0025NhlN2yWrP4","name":"周杰伦","title":"周杰伦"}]
             }]}
         }}}"#,
@@ -158,6 +158,7 @@ async fn search_contract_checks_module_method_param() {
         .unwrap();
     assert_eq!(resp.total_num, 1);
     assert_eq!(resp.song[0].base.name, "晴天");
+    assert_eq!(resp.song[0].tag, 11);
 }
 
 #[tokio::test]
