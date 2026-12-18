@@ -467,8 +467,11 @@ pub struct GetFeedBulletsResponse {
     pub total: i64,
     #[serde(alias = "hasMore")]
     pub has_more: i64,
+    /// 请求的 `startTime` 已到达曲末时服务端会返回 `null`, 按空列表处理.
+    #[serde(default, deserialize_with = "null_as_default")]
     pub normal: Vec<Bullet>,
     /// 付费弹幕分组, 未登录时通常为 `null`.
+    #[serde(default, deserialize_with = "null_as_default")]
     pub vip: Option<Vec<Bullet>>,
 }
 
@@ -626,6 +629,25 @@ mod tests {
             bullet.bubble.pic_small,
             "https://example.invalid/b-small.png"
         );
+    }
+
+    #[test]
+    fn bullets_feed_accepts_null_windows_after_song_end() {
+        let response: GetFeedBulletsResponse = serde_json::from_value(json!({
+            "subjectId": "0039MnYb0qxYhV",
+            "subjectType": 0,
+            "startTime": 300,
+            "endTime": 599,
+            "total": 0,
+            "hasMore": 1,
+            "normal": null,
+            "vip": null
+        }))
+        .expect("empty late bullets window should deserialize");
+
+        assert!(response.normal.is_empty());
+        assert!(response.vip.is_none());
+        assert_eq!(response.total, 0);
     }
 
     #[test]
