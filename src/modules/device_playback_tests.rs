@@ -392,3 +392,129 @@ fn tests_credential() -> crate::Credential {
         ..Default::default()
     }
 }
+
+#[tokio::test]
+async fn listening_device_list_decodes_device_identities() {
+    let (client, fixture) = client(successful_reply(json!({
+        "itemList": [
+            {"closeSync": 0, "ct": 11, "text": "手机端 iQOO 13", "uid": "6885464536", "updateTimestampSec": 1_700_000_000_i64},
+            {"closeSync": 1, "ct": 19, "text": "PC端 PC", "uid": "6883722790", "updateTimestampSec": 1_700_000_001_i64}
+        ]
+    })));
+
+    let devices = client
+        .device_playback
+        .get_listening_device_list_for(&tests_credential())
+        .await
+        .unwrap();
+
+    assert_eq!(devices.len(), 2);
+    assert_eq!(devices[0].uid, "6885464536");
+    assert_eq!(devices[0].ct, 11);
+    assert_eq!(devices[0].text, "手机端 iQOO 13");
+    assert_eq!(devices[0].update_timestamp_sec, 1_700_000_000);
+    assert!(devices[0].sync_enabled());
+    assert_eq!(devices[1].uid, "6883722790");
+    assert!(!devices[1].sync_enabled());
+
+    let calls = fixture.requests.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    let call = &calls[0];
+    assert_eq!(call.retry, RetryClass::SafeRead);
+    assert_eq!(
+        call.max_response_bytes,
+        Some(MAX_LISTENING_DEVICE_LIST_RESPONSE_BYTES)
+    );
+    assert_eq!(call.body["req_0"]["module"], MODULE);
+    assert_eq!(call.body["req_0"]["method"], DEVICE_LIST_METHOD);
+    assert_eq!(call.body["req_0"]["param"], json!({}));
+}
+
+#[tokio::test]
+async fn listening_device_list_treats_null_items_as_empty() {
+    let (client, _) = client(successful_reply(json!({"itemList": null})));
+    let devices = client
+        .device_playback
+        .get_listening_device_list_for(&tests_credential())
+        .await
+        .unwrap();
+    assert!(devices.is_empty());
+}
+
+#[tokio::test]
+async fn listening_device_list_uses_the_mobile_profile_from_desktop() {
+    let (client, fixture) = mobile_ready_desktop_client(successful_reply(json!({"itemList": []})));
+    let devices = client
+        .device_playback
+        .get_listening_device_list()
+        .await
+        .unwrap();
+    assert!(devices.is_empty());
+    let calls = fixture.requests.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].body["comm"]["ct"], "11");
+    assert_eq!(calls[0].body["req_0"]["method"], DEVICE_LIST_METHOD);
+}
+
+#[tokio::test]
+async fn sync_status_and_delete_are_explicit_writes() {
+    let (desktop, desktop_fixture) = mobile_ready_desktop_client(successful_reply(json!({})));
+    desktop
+        .device_playback
+        .set_sync_status("6885464536", ListeningSyncStatus::Disabled)
+        .await
+        .unwrap();
+    {
+        let calls = desktop_fixture.requests.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        let call = &calls[0];
+        assert_eq!(call.retry, RetryClass::Write);
+        assert_eq!(
+            call.max_response_bytes,
+            Some(MAX_LISTENING_DEVICE_WRITE_RESPONSE_BYTES)
+        );
+        assert_eq!(call.body["req_0"]["method"], SET_SYNC_STATUS_METHOD);
+        assert_eq!(
+            call.body["req_0"]["param"],
+            json!({"uid": "6885464536", "status": 2})
+        );
+        assert_eq!(call.body["comm"]["ct"], "11");
+    }
+
+    let (android, android_fixture) = mobile_ready_desktop_client(successful_reply(json!({})));
+    android
+        .device_playback
+        .delete_listening_device("6883722790")
+        .await
+        .unwrap();
+    let calls = android_fixture.requests.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    let call = &calls[0];
+    assert_eq!(call.retry, RetryClass::Write);
+    assert_eq!(call.body["req_0"]["method"], DELETE_DEVICE_METHOD);
+    assert_eq!(call.body["req_0"]["param"], json!({"uid": "6883722790"}));
+}
+
+#[tokio::test]
+async fn listening_device_uid_validation_rejects_before_transport() {
+    let (client, fixture) = client(successful_reply(json!({})));
+    assert!(matches!(
+        client.device_playback.delete_listening_device("").await,
+        Err(QmError::ValueError(_))
+    ));
+    assert!(matches!(
+        client
+            .device_playback
+            .set_sync_status("has space", ListeningSyncStatus::Enabled)
+            .await,
+        Err(QmError::ValueError(_))
+    ));
+    assert!(matches!(
+        client
+            .device_playback
+            .set_sync_status(&"x".repeat(65), ListeningSyncStatus::Enabled)
+            .await,
+        Err(QmError::ValueError(_))
+    ));
+    assert!(fixture.requests.lock().unwrap().is_empty());
+}

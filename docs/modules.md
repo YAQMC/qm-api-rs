@@ -62,6 +62,29 @@ let snapshot = client
 live 验证（2026-12-18）显示：直接用 Desktop 配置（`ct=19`）上报会返回 `code=0`，但
 `GetOtherPlatCurrentPlaylist` 不会更新；只有携带移动端会话字段的请求才会真正写入快照。
 
+同模块还提供跨设备记录的一组接口：
+
+```rust
+let devices = client.device_playback.get_listening_device_list().await?;
+for device in &devices {
+    println!("{} {} ct={} sync={}", device.uid, device.text, device.ct, device.sync_enabled());
+}
+client.device_playback.set_sync_status(&uid, ListeningSyncStatus::Disabled).await?;
+client.device_playback.delete_listening_device(&uid).await?;
+```
+
+`GetOtherPlatCurrentPlaylist` 的响应本身不含设备身份；`GetListeningDeviceList` 把
+`ct + updateTimestampSec` 映射到具体设备的 `uid`、显示名 `text`、`closeSync` 和更新时间。
+`ListeningDevice::sync_enabled()` 按官方客户端语义返回 `close_sync != 1`；`ListeningSyncStatus`
+以 `1 = 启用`、`2 = 停用` 发送 `SetSyncStatus`。`SetSyncStatus` 与 `DeleteListeningDevice` 都是
+远端状态写入，使用 `RetryClass::Write`，不会在结果不明的网络失败后自动重放。`uid` 为空、超长或含空白
+会在发送前返回 `ValueError`。
+
+live 检查（2026-12-18）显示 `GetListeningDeviceList` 只接受 Android CGI 配置：同一请求用 Desktop 配置
+返回 `code=22006, itemList=null`，用 Android 配置返回设备列表（例如 `uid=6883722790, ct=19, text=PC端 PC`
+与 `uid=6885464536, ct=11, text=手机端 iQOO 13`）。客户端平台不是 Android 时，这些方法会自动改用
+Android 配置发送。设备列表中的 `ct + updateTimestampSec` 可与当前快照匹配，从而确认快照来自哪台设备。
+
 > **互操作边界：** Android 20.7.0.8 静态调用链与受控运行日志确认了上述 module/method 及
 > `u6.y.qq.com/cgi-bin/musics.fcg` 路径；本实现通过现有签名 CGI transport 发出请求。
 > 该版本日志 URL 还包含不透明的 `cgiKey` 查询参数。它的生成/含义尚未复现，因此此库接口

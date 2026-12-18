@@ -58,6 +58,67 @@ impl OtherPlatformCurrentPlaylist {
     }
 }
 
+/// A device returned by `GetListeningDeviceList`.
+///
+/// The snapshot endpoint itself carries no device identity; this list is the
+/// companion record that maps `ct` + `updateTimestampSec` to a device `uid`
+/// and display name.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct ListeningDevice {
+    /// Opaque server-side device identifier used by `SetSyncStatus` and
+    /// `DeleteListeningDevice`.
+    #[serde(rename = "uid")]
+    pub uid: String,
+    /// Platform marker: 1/11 phone, 6 Mac, 19 PC, 26 car.
+    #[serde(rename = "ct")]
+    pub ct: i32,
+    /// Server-provided device label, e.g. `PC端 PC` / `手机端 iQOO 13`.
+    #[serde(rename = "text")]
+    pub text: String,
+    /// Last update time for this device, in Unix seconds.
+    #[serde(rename = "updateTimestampSec")]
+    pub update_timestamp_sec: i64,
+    /// `closeSync` from upstream. The official client treats every value other
+    /// than `1` as sync enabled.
+    #[serde(rename = "closeSync")]
+    pub close_sync: i32,
+}
+
+impl ListeningDevice {
+    /// Whether this device has listening-state sharing enabled.
+    pub fn sync_enabled(&self) -> bool {
+        self.close_sync != 1
+    }
+}
+
+/// Response wrapper for `GetListeningDeviceList`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct ListeningDeviceListResponse {
+    /// `itemList` is `null` for an empty list on desktop-profile errors.
+    #[serde(rename = "itemList", deserialize_with = "null_as_default")]
+    pub item_list: Vec<ListeningDevice>,
+}
+
+/// `SetSyncStatus` values used by the official Android client.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListeningSyncStatus {
+    /// Enable sharing for the device (`status = 1`).
+    Enabled,
+    /// Disable sharing for the device (`status = 2`).
+    Disabled,
+}
+
+impl ListeningSyncStatus {
+    pub fn as_i32(self) -> i32 {
+        match self {
+            Self::Enabled => 1,
+            Self::Disabled => 2,
+        }
+    }
+}
+
 /// Nested display fields observed inside `OtherPlatformCurrentPlaylist.text`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
