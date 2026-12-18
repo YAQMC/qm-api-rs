@@ -373,3 +373,165 @@ fn extra_rows_do_not_weaken_identity_or_business_error_validation() {
     denied["SubCode"] = json!(2000);
     assert!(SongCommentsPage::parse(denied).is_err());
 }
+
+#[derive(Default)]
+struct WriteFixture {
+    response: Mutex<Option<Vec<u8>>>,
+    calls: Mutex<Vec<(Value, crate::RetryClass)>>,
+}
+
+#[async_trait::async_trait]
+impl ApiTransport for WriteFixture {
+    async fn execute(&self, request: TransportRequest) -> Result<TransportResponse> {
+        let HttpBody::Json(payload) = request.body else {
+            panic!("expected JSON CGI request");
+        };
+        self.calls.lock().unwrap().push((payload, request.retry));
+        Ok(TransportResponse {
+            status: 200,
+            final_url: request.url,
+            headers: Vec::new(),
+            body: self
+                .response
+                .lock()
+                .unwrap()
+                .take()
+                .expect("unexpected extra write request"),
+        })
+    }
+}
+
+fn write_client(response: Value) -> (Client, Arc<WriteFixture>) {
+    let fixture = Arc::new(WriteFixture {
+        response: Mutex::new(Some(serde_json::to_vec(&response).unwrap())),
+        ..Default::default()
+    });
+    let credential = Credential {
+        musicid: 123,
+        musickey: "synthetic-session".into(),
+        login_type: 2,
+        ..Default::default()
+    };
+    (
+        Client::new_with_transport(Some(credential), Some(Platform::Web), fixture.clone()),
+        fixture,
+    )
+}
+
+#[tokio::test]
+async fn comment_writes_send_login_scoped_payloads_and_decode_response_fields() {
+    let (client, fixture) = write_client(json!({
+        "code":0,
+        "req_0":{"code":0,"data":{
+            "SubCode":0,"Msg":"","AddedCmId":"cm-1","ParentCmId":"parent-1",
+            "Floor":{"Num":7},"VerifyUrl":""
+        }}
+    }));
+    let credential = client.credential();
+    let created = client
+        .comment
+        .add_comment(
+            97773,
+            "hello",
+            Some("parent-1"),
+            CommentBizType::Song,
+            None,
+            Some(&credential),
+        )
+        .await
+        .unwrap();
+    assert!(created.succeeded());
+    assert_eq!(created.comment_id, "cm-1");
+    assert_eq!(created.parent_id, "parent-1");
+    assert_eq!(created.floor.num, 7);
+
+    let (payload, retry) = fixture.calls.lock().unwrap().remove(0);
+    assert_eq!(payload["comm"]["uin"], "123");
+    assert_eq!(
+        payload["req_0"]["module"],
+        "music.globalComment.CommentWriteServer"
+    );
+    assert_eq!(payload["req_0"]["method"], "AddComment");
+    assert_eq!(
+        payload["req_0"]["param"],
+        json!({"Content":"hello","BizType":1,"BizId":"97773","RepliedCmId":"parent-1"})
+    );
+    assert_eq!(retry, crate::RetryClass::Write);
+
+    for (liked, kind) in [(true, 1), (false, 2)] {
+        let (client, fixture) = write_client(json!({
+            "code":0,"req_0":{"code":0,"data":{"SubCode":0,"Msg":""}}
+        }));
+        let credential = client.credential();
+        let result = client
+            .comment
+            .set_comment_praise("cm-1", liked, Some(&credential))
+            .await
+            .unwrap();
+        assert!(result.succeeded());
+        let (payload, retry) = fixture.calls.lock().unwrap().remove(0);
+        assert_eq!(payload["comm"]["uin"], "123");
+        assert_eq!(
+            payload["req_0"]["module"],
+            "music.globalComment.CommentWrite"
+        );
+        assert_eq!(payload["req_0"]["method"], "PraiseComment");
+        assert_eq!(
+            payload["req_0"]["param"],
+            json!({"CmId":"cm-1","Type":kind})
+        );
+        assert_eq!(retry, crate::RetryClass::Write);
+    }
+}
+
+#[tokio::test]
+async fn comment_writes_reject_invalid_input_before_transport() {
+    let (client, fixture) = write_client(json!({"code":0}));
+    let credential = client.credential();
+    assert!(matches!(
+        client
+            .comment
+            .add_comment(
+                97773,
+                "  ",
+                None,
+                CommentBizType::Song,
+                None,
+                Some(&credential)
+            )
+            .await,
+        Err(QmError::ValueError(_))
+    ));
+    assert!(matches!(
+        client
+            .comment
+            .set_comment_praise(" ", true, Some(&credential))
+            .await,
+        Err(QmError::ValueError(_))
+    ));
+    assert!(fixture.calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn authenticated_comment_reads_send_the_explicit_credential_only() {
+    let write = Arc::new(WriteFixture {
+        response: Mutex::new(Some(response(1, false, "viewer"))),
+        ..Default::default()
+    });
+    let credential = Credential {
+        musicid: 123,
+        musickey: "synthetic-session".into(),
+        ..Default::default()
+    };
+    let authenticated =
+        Client::new_with_transport(Some(credential.clone()), Some(Platform::Web), write.clone());
+    let query = request();
+    let page = authenticated
+        .comment
+        .get_song_comments_with_credential(&query, Some(&credential))
+        .await
+        .unwrap();
+    assert_eq!(page.comments[0].cmid, "viewer-0");
+    let (payload, _) = write.calls.lock().unwrap().remove(0);
+    assert_eq!(payload["comm"]["uin"], "123");
+}

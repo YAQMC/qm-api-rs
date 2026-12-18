@@ -40,6 +40,33 @@ impl CommentApi {
         request: &SongCommentsRequest,
         cancellation: CancellationToken,
     ) -> Result<SongCommentsPage> {
+        self.get_song_comments_with_credential_and_cancellation(request, None, cancellation)
+            .await
+    }
+
+    /// Read comments while authenticated as `credential` so per-viewer fields
+    /// such as `IsPraised` reflect that account. `None` keeps the read anonymous.
+    pub async fn get_song_comments_with_credential(
+        &self,
+        request: &SongCommentsRequest,
+        credential: Option<&Credential>,
+    ) -> Result<SongCommentsPage> {
+        self.get_song_comments_with_credential_and_cancellation(
+            request,
+            credential,
+            CancellationToken::new(),
+        )
+        .await
+    }
+
+    /// Authenticated/cancellable comment read. Passing `None` never inherits the
+    /// client's ambient login state.
+    pub async fn get_song_comments_with_credential_and_cancellation(
+        &self,
+        request: &SongCommentsRequest,
+        credential: Option<&Credential>,
+        cancellation: CancellationToken,
+    ) -> Result<SongCommentsPage> {
         request.validate()?;
         let mut params = json!({"BizType":CommentBizType::Song.value(), "BizSubType":2,
             "BizId":request.song_id.to_string(), "PageSize":request.limit,
@@ -63,7 +90,7 @@ impl CommentApi {
         };
         let mut options = RequestOptions::default();
         options.platform = Some(crate::Platform::Web);
-        options.credential = Some(Credential::default());
+        options.credential = Some(credential.cloned().unwrap_or_default());
         options.cancellation = cancellation.clone();
         let data = self
             .base
@@ -329,6 +356,12 @@ impl CommentApi {
         biz_sub_type: Option<i64>,
         credential: Option<&Credential>,
     ) -> Result<AddCommentResponse> {
+        if content.trim().is_empty() || content.chars().count() > 4000 {
+            return Err(QmError::ValueError("invalid comment content".into()));
+        }
+        if reply_cmt_id.is_some_and(|id| id.trim().is_empty() || id.len() > 256) {
+            return Err(QmError::ValueError("invalid reply comment id".into()));
+        }
         let mut req_data = json!({
             "Content": content,
             "BizType": biz_type.value(),
@@ -353,6 +386,38 @@ impl CommentApi {
                 opts,
             )
             .await?;
+        Ok(serde_json::from_value(data)?)
+    }
+
+    /// 点赞 (`Type = 1`) 或取消点赞 (`Type = 2`) 一条评论.
+    ///
+    /// 使用官方移动端 `music.globalComment.CommentWrite / PraiseComment`，需要登录态。
+    pub async fn set_comment_praise(
+        &self,
+        cm_id: &str,
+        liked: bool,
+        credential: Option<&Credential>,
+    ) -> Result<PraiseCommentResponse> {
+        let cm_id = cm_id.trim();
+        if cm_id.is_empty() || cm_id.len() > 256 {
+            return Err(QmError::ValueError("invalid comment id".into()));
+        }
+        let mut opts = RequestOptions::default();
+        opts.require_login = true;
+        opts.retry = crate::RetryClass::Write;
+        opts.credential = credential.cloned();
+        let data: Value = self
+            .base
+            .cgi(
+                "music.globalComment.CommentWrite",
+                "PraiseComment",
+                json!({ "CmId": cm_id, "Type": if liked { 1 } else { 2 } }),
+                opts,
+            )
+            .await?;
+        if data.is_null() {
+            return Ok(PraiseCommentResponse::default());
+        }
         Ok(serde_json::from_value(data)?)
     }
 

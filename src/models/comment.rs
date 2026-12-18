@@ -363,5 +363,48 @@ pub struct MomentCommentResponse {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct AddCommentResponse {
+    #[serde(alias = "SubCode")]
+    pub sub_code: i64,
+    #[serde(alias = "Msg")]
+    pub msg: String,
+    #[serde(alias = "AddedCmId")]
     pub comment_id: String,
+    #[serde(alias = "ParentCmId")]
+    pub parent_id: String,
+    #[serde(alias = "Floor")]
+    pub floor: CommentFloor,
+    #[serde(alias = "VerifyUrl")]
+    pub verify_url: String,
+}
+
+impl AddCommentResponse {
+    /// Whether the service accepted the comment. A non-zero `SubCode` carries
+    /// the service-side reason (for example captcha verification in `VerifyUrl`).
+    pub fn succeeded(&self) -> bool {
+        self.sub_code == 0
+    }
+}
+
+/// 评论楼层 (部分响应以 `Floor.Num` 返回).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct CommentFloor {
+    #[serde(alias = "Num")]
+    pub num: i64,
+}
+
+/// 评论点赞/取消点赞响应 (`PraiseComment`).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct PraiseCommentResponse {
+    #[serde(alias = "SubCode")]
+    pub sub_code: i64,
+    #[serde(alias = "Msg")]
+    pub msg: String,
+}
+
+impl PraiseCommentResponse {
+    pub fn succeeded(&self) -> bool {
+        self.sub_code == 0
+    }
 }
