@@ -351,6 +351,21 @@ async fn cancellation_interrupts_an_incomplete_streamed_page() {
 }
 
 #[test]
+fn comment_location_is_decoded_when_present_and_defaults_to_empty() {
+    let response: Value = serde_json::from_slice(&response(1, false, "row")).unwrap();
+    let mut data = response["req_0"]["data"].clone();
+    assert_eq!(
+        SongCommentsPage::parse(data.clone()).unwrap().comments[0].location,
+        ""
+    );
+    data["CommentList"]["Comments"][0]["Location"] = json!("湖南");
+    assert_eq!(
+        SongCommentsPage::parse(data).unwrap().comments[0].location,
+        "湖南"
+    );
+}
+
+#[test]
 fn extra_rows_do_not_weaken_identity_or_business_error_validation() {
     let valid: Value = serde_json::from_slice(&response(21, true, "row")).unwrap();
     let data = valid["req_0"]["data"].clone();

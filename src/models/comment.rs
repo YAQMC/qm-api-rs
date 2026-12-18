@@ -118,6 +118,8 @@ pub struct CommentItem {
     pub sub_comments: Vec<Value>,
     #[serde(alias = "RepliedComments", default)]
     pub replied_comments: Vec<CommentReplyTarget>,
+    #[serde(alias = "Location")]
+    pub location: String,
 }
 
 /// A quoted parent comment included in a reply row.
