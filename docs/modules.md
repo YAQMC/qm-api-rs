@@ -49,12 +49,18 @@ let snapshot = client
 `play_list`、`listening_song_id`、`text` 和秒单位的 `keep_sec`。可用
 `display_text()` 解码已观察到的 `text` 内层 JSON（`txt`、`songName`）。该响应本身不含
 精确播放位置或播放模式；`play_list` 是上游当前快照中的歌曲 ID 列表，不是完整播放队列状态。
+空快照中的 `playList: null` 解码为空列表。
 
 播放器适配器在明确发生播放/暂停/进度更新时，如决定发布当前状态，可显式调用
 `report_listening_music(&ListeningMusicReportRequest, &Credential, cancellation)`。这是有副作用的状态写入，
 不会由快照读取自动触发，也设置为不自动重试。`remaining_time_ms` 与 `song_play_time_ms` 按观察到的
 移动端契约分别表示剩余时长和曲目总时长（毫秒）；当前进度须由调用方计算，避免误把剩余时长当作位置。
 该上报不是专用接管命令，且是否会触发其他设备暂停仍应由宿主用测试会话核验。
+回执中的 `need_play_list` 是移动端客户端“下次附带播放列表”的提示，不是失败标志：成功上报也会返回 `1`。
+客户端默认平台不是 Android 时，本方法会改用移动端 CGI 配置（QIMEI、GetSession、authst）发送上报，
+并覆盖 `comm` 的 `ct`/`cv`/`chid`/`platform` 为调用方平台的标记（例如桌面为 `ct=19, cv=2201`）。
+live 验证（2026-12-18）显示：直接用 Desktop 配置（`ct=19`）上报会返回 `code=0`，但
+`GetOtherPlatCurrentPlaylist` 不会更新；只有携带移动端会话字段的请求才会真正写入快照。
 
 > **互操作边界：** Android 20.7.0.8 静态调用链与受控运行日志确认了上述 module/method 及
 > `u6.y.qq.com/cgi-bin/musics.fcg` 路径；本实现通过现有签名 CGI transport 发出请求。

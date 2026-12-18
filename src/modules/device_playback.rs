@@ -10,6 +10,7 @@ use crate::models::device_playback::{
     ListeningMusicReportRequest, ListeningMusicReportResponse, OtherPlatformCurrentPlaylist,
 };
 use crate::models::Credential;
+use crate::versioning::Platform;
 
 /// Maximum decoded response size for the current-playlist snapshot.
 pub const MAX_OTHER_PLATFORM_PLAYLIST_RESPONSE_BYTES: usize = 256 * 1024;
@@ -134,6 +135,29 @@ impl DevicePlaybackApi {
         options.sign = true;
         options.retry = crate::RetryClass::Write;
         options.cancellation = cancellation.clone();
+        // Live check (2026-12-18): `ListeningMusicReport` sent with the Desktop
+        // CGI profile (ct=19) is answered with `code=0` but does not change
+        // `GetOtherPlatCurrentPlaylist`. Only requests carrying the mobile
+        // profile fields (QIMEI, GetSession uid/sid, authst) persist a snapshot.
+        // Publish through the Android profile while retaining the caller's
+        // platform markers so peers still label the snapshot as PC/Web.
+        let logical_platform = self.base.context.platform;
+        if logical_platform != Platform::Android {
+            let profile = self
+                .base
+                .context
+                .version_policy
+                .get_profile(logical_platform);
+            let mut comm = serde_json::Map::new();
+            comm.insert("ct".into(), json!(profile.ct.to_string()));
+            comm.insert("cv".into(), json!(profile.cv.to_string()));
+            comm.insert("chid".into(), json!("0"));
+            if let Some(platform) = profile.platform.as_ref() {
+                comm.insert("platform".into(), json!(platform));
+            }
+            options.platform = Some(Platform::Android);
+            options.comm = Some(serde_json::Value::Object(comm));
+        }
 
         let param = serde_json::to_value(request)?;
         let response = self

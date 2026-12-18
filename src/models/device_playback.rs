@@ -1,6 +1,18 @@
 //! Cross-device playback snapshot models.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+
+/// Accept an explicit JSON `null` for an array field as an empty vector.
+///
+/// A successful empty snapshot returns `"playList": null`; `#[serde(default)]`
+/// only covers a missing field, so decode `null` explicitly instead of failing.
+fn null_as_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::deserialize(deserializer)?.unwrap_or_default())
+}
 
 /// Current-playlist snapshot returned by QQ Music's cross-platform home card.
 ///
@@ -20,7 +32,7 @@ pub struct OtherPlatformCurrentPlaylist {
     pub update_timestamp_sec: i64,
     /// Song IDs surrounding the active song, in upstream playlist order.
     /// Duplicates are preserved.
-    #[serde(rename = "playList")]
+    #[serde(rename = "playList", deserialize_with = "null_as_default")]
     pub play_list: Vec<i64>,
     /// Active song ID (`0` means that the response did not provide one).
     #[serde(rename = "listeningSongID")]
@@ -84,6 +96,10 @@ pub struct ListeningMusicReportRequest {
 }
 
 /// Business result returned by `ListeningMusicReport`.
+///
+/// The observed mobile client treats `needPlayList` as a hint to include the
+/// play list in later reports, not as a failure indicator; the server returns
+/// `1` even for successful reports that already carried a play list.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct ListeningMusicReportResponse {

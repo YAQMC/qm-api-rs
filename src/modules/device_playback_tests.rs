@@ -1,6 +1,7 @@
 use super::*;
 use crate::{
-    ApiTransport, Client, HttpBody, Platform, RetryClass, TransportRequest, TransportResponse,
+    ApiTransport, Client, Device, HttpBody, Platform, RetryClass, TransportRequest,
+    TransportResponse,
 };
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
@@ -9,6 +10,7 @@ use std::sync::{Arc, Mutex};
 struct Fixture {
     response: Mutex<Option<Vec<u8>>>,
     requests: Mutex<Vec<RecordedRequest>>,
+    session_requests: Mutex<Vec<Value>>,
 }
 
 struct RecordedRequest {
@@ -25,6 +27,22 @@ impl ApiTransport for Fixture {
         let HttpBody::Json(body) = request.body else {
             panic!("expected JSON CGI request");
         };
+        if request.url.ends_with("/musicu.fcg") {
+            self.session_requests.lock().unwrap().push(body);
+            return Ok(TransportResponse {
+                status: 200,
+                final_url: request.url,
+                headers: Vec::new(),
+                body: serde_json::to_vec(&json!({
+                    "code": 0,
+                    "req_0": {
+                        "code": 0,
+                        "data": {"session": {"uid": "fixture-uid", "sid": "fixture-sid"}}
+                    }
+                }))
+                .unwrap(),
+            });
+        }
         self.requests.lock().unwrap().push(RecordedRequest {
             url: request.url.clone(),
             query_keys: request.query.iter().map(|(key, _)| key.clone()).collect(),
@@ -52,7 +70,16 @@ fn client(response: Value) -> (Client, Arc<Fixture>) {
         response: Mutex::new(Some(serde_json::to_vec(&response).unwrap())),
         ..Default::default()
     });
-    let client = Client::new_with_transport(None, Some(Platform::Web), fixture.clone());
+    let client = Client::new_with_transport(None, Some(Platform::Android), fixture.clone());
+    let mut device = Device::random();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    device.qimei = Some("fixture-q16".into());
+    device.qimei36 = Some("fixture-q36".into());
+    device.qimei_save_time = Some(now);
+    client.context().set_device(device);
     (client, fixture)
 }
 
@@ -269,6 +296,93 @@ async fn listening_report_bounds_the_observed_queue_slice() {
         .unwrap_err();
     assert!(matches!(error, QmError::ValueError(_)));
     assert!(fixture.requests.lock().unwrap().is_empty());
+}
+
+fn mobile_ready_desktop_client(response: Value) -> (Client, Arc<Fixture>) {
+    let fixture = Arc::new(Fixture {
+        response: Mutex::new(Some(serde_json::to_vec(&response).unwrap())),
+        ..Default::default()
+    });
+    let client = Client::new_with_transport(
+        Some(tests_credential()),
+        Some(Platform::Desktop),
+        fixture.clone(),
+    );
+    let mut device = Device::random();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    device.qimei = Some("fixture-q16".into());
+    device.qimei36 = Some("fixture-q36".into());
+    device.qimei_save_time = Some(now);
+    client.context().set_device(device);
+    (client, fixture)
+}
+
+#[tokio::test]
+async fn other_platform_snapshot_treats_null_playlist_as_empty() {
+    let (client, _) = client(successful_reply(json!({
+        "playList": null,
+        "listeningSongID": 0,
+        "text": "",
+        "keepSec": 0
+    })));
+    let snapshot = client
+        .device_playback
+        .get_other_platform_current_playlist_for(&tests_credential())
+        .await
+        .unwrap();
+    assert!(snapshot.play_list.is_empty());
+    assert!(!snapshot.has_current_song());
+}
+
+#[tokio::test]
+async fn desktop_report_publishes_through_mobile_profile_and_keeps_pc_markers() {
+    let (client, fixture) = mobile_ready_desktop_client(successful_reply(json!({
+        "code": 0,
+        "errmsg": "",
+        "needPlayList": 1
+    })));
+    let request = ListeningMusicReportRequest {
+        song_mid: "fixture-mid".into(),
+        song_type: 0,
+        pause_flag: false,
+        remaining_time_ms: 31_000,
+        song_play_time_ms: 220_000,
+        song_id: 123,
+        speed: 1.0,
+        icon2: 0,
+        play_list: Some(vec![123]),
+    };
+    client
+        .device_playback
+        .report_listening_music(
+            &request,
+            &tests_credential(),
+            crate::CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+
+    let sessions = fixture.session_requests.lock().unwrap();
+    assert_eq!(
+        sessions.len(),
+        1,
+        "desktop report must bootstrap an Android session"
+    );
+    assert_eq!(sessions[0]["req_0"]["method"], "GetSession");
+    let calls = fixture.requests.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    let comm = &calls[0].body["comm"];
+    assert_eq!(comm["ct"], "19");
+    assert_eq!(comm["cv"], "2201");
+    assert_eq!(comm["platform"], "yqq");
+    assert_eq!(comm["chid"], "0");
+    assert_eq!(comm["QIMEI36"], "fixture-q36");
+    assert_eq!(comm["uid"], "fixture-uid");
+    assert_eq!(comm["sid"], "fixture-sid");
+    assert_eq!(calls[0].body["req_0"]["method"], REPORT_METHOD);
 }
 
 fn tests_credential() -> crate::Credential {
