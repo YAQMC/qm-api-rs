@@ -328,6 +328,34 @@ async fn desktop_qr_maps_terminal_statuses_without_a_session() {
 }
 
 #[tokio::test]
+async fn desktop_qr_accepts_live_poll_callback_without_trailing_semicolon() {
+    let transport = Script::new(vec![Step {
+        method: HttpMethod::Get,
+        url: PTQR_LOGIN,
+        response: response(
+            200,
+            PTQR_LOGIN,
+            Vec::new(),
+            "ptuiCB('66','0','','0','二维码未失效。', '')"
+                .as_bytes()
+                .to_vec(),
+        ),
+    }]);
+
+    assert!(matches!(
+        poll_desktop_qr(
+            &client_with(transport),
+            "SYNTHETIC_QRSIG",
+            NOW,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap(),
+        DesktopQrPoll::WaitingForScan
+    ));
+}
+
+#[tokio::test]
 async fn desktop_qr_rejects_unrecognized_status_and_hostile_redirects() {
     let transport = Script::new(vec![qr_show(), qr_poll("99")]);
     let client = client_with(Arc::clone(&transport));
@@ -401,6 +429,8 @@ async fn desktop_qr_rejects_ambiguous_headers_redirects_and_callback_grammar() {
         "ptuiCB('0''0''https://ssl.ptlogin2.graph.qq.com/check_sig');",
         "prefix ptuiCB('66','0','','0','ok');",
         "ptuiCB('66','0','','0','ok'); trailing",
+        "ptuiCB('66','0','','0','ok'))",
+        "ptuiCB('66','0','','0','ok');;",
         "ptuiCB('66',);",
         "ptuiCB(66,'0','','0','ok');",
     ];

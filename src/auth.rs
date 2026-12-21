@@ -774,11 +774,18 @@ fn normalize_image_mime(value: &str) -> Option<&'static str> {
 }
 
 /// Parse the `ptuiCB('..','..','..','..','..');` callback body.
+///
+/// The live desktop endpoint currently omits the trailing semicolon, so both
+/// `ptuiCB(...);` and `ptuiCB(...)` are accepted while surrounding junk stays
+/// rejected.
 fn parse_ptui_arguments(body: &str) -> Result<Vec<String>> {
-    let inner = body
+    let callback = body
         .trim()
         .strip_prefix("ptuiCB(")
-        .and_then(|value| value.strip_suffix(");"))
+        .ok_or_else(|| malformed("invalid ptuiCB callback envelope"))?;
+    let inner = callback
+        .strip_suffix(");")
+        .or_else(|| callback.strip_suffix(')'))
         .ok_or_else(|| malformed("invalid ptuiCB callback envelope"))?;
     let mut arguments = Vec::new();
     let mut chars = inner.chars().peekable();
