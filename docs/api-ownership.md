@@ -4,10 +4,13 @@ QQ 的 endpoint、module/method、业务类型、请求字段、响应别名、�
 
 | 能力 | 库接口 |
 | --- | --- |
-| 歌曲热门、最新与回复 | `client.comment.get_song_comments(&SongCommentsRequest)` |
+| 歌曲热门、最新与回复（默认匿名） | `client.comment.get_song_comments(&SongCommentsRequest)` |
+| 评论登录态读取（含 `IsPraised`） | `client.comment.get_song_comments_with_credential(&SongCommentsRequest, Option<&Credential>)` |
+| 评论点赞 / 取消点赞 | `client.comment.set_comment_praise(&str, bool, Option<&Credential>)` |
 | 当前账号资料 | `client.user.get_current_profile(&Credential, CancellationToken)` |
 | 其他平台当前播放快照（只读） | `client.device_playback.get_other_platform_current_playlist_for(&Credential)` |
 | 当前账号播放状态上报（显式副作用、禁自动重试） | `client.device_playback.report_listening_music(&ListeningMusicReportRequest, &Credential, CancellationToken)` |
+| 跨设备列表与同步开关（状态写入禁自动重试） | `client.device_playback.get_listening_device_list` / `_for`、`set_sync_status`、`delete_listening_device` |
 | 歌单与收藏写入回执 | `account::write_checked`、`WriteOutcome` |
 | 账号歌单元数据别名 | `account::AccountPlaylistMetadata`、`OwnedPlaylistEditFields` |
 | 播放候选文件名及 vkey 响应 | `playback::PlaybackFile`、`resolve_files` |
@@ -15,7 +18,7 @@ QQ 的 endpoint、module/method、业务类型、请求字段、响应别名、�
 | 歌词文本编码 | `models::lyric::decode_lyric_text` |
 | XML/QRC、绝对逐字时间、LRC/纯文本 | `lyric_parser::parse_playback_qrc`、`parse_playback_lrc` |
 
-评论页码从 1 开始，`last_seq` 是不透明的服务端序号。歌曲的业务类型是 `1`；回复按服务端线程顺序返回。公共评论读取显式使用匿名凭据，不继承客户端账号。
+评论页码从 1 开始，`last_seq` 是不透明的服务端序号。歌曲的业务类型是 `1`；回复按服务端线程顺序返回。公共评论读取显式使用匿名凭据，不继承客户端账号；如需让 `IsPraised` 等字段反映当前查看者，必须通过 `get_song_comments_with_credential` 显式传入凭据。`CommentItem::location` 保留服务端下发的 IP 属地文本。
 
 无状态宿主通过 `SongCommentsRequest::new(...).with_cursor(cursor)` 恢复分页，
 通过 `SongCommentsPage::next_cursor(&request)` 取得下一页游标。编码、歌曲/排序/父评论/批次作用域检查、
@@ -39,7 +42,7 @@ QQ 的 endpoint、module/method、业务类型、请求字段、响应别名、�
 宿主如需要比上游页面更小的 UI 批次，应分批消费完整结果并保存未显示的条目；不能直接丢弃多余条目，
 也不能把 `limit` 当成上游严格承诺。库不改变宿主自己的 IPC、缓存或渲染策略。
 
-资料查询只接受当前账号的映射项，不以其他账号资料兜底。`WriteOutcome::Unknown` 表示回执不足以确认结果；调用方应安全读取核对，不能自动重复写入。播放 URL 和 ekey 不出现在 Debug 中；未获授权或缺少 ekey 的来源保持不可用。
+资料查询只接受当前账号的映射项，不以其他账号资料兜底。`WriteOutcome::Unknown` 表示回执不足以确认结果；调用方应安全读取核对，不能自动重复写入。评论发表/删除/点赞、跨设备同步开关与删除均属于远端写入，使用 `RetryClass::Write`，结果不明时不会自动重放；`AddCommentResponse` / `PraiseCommentResponse` 保留 `sub_code` / `msg`，可由 `succeeded()` 判断业务是否成功。播放 URL 和 ekey 不出现在 Debug 中；未获授权或缺少 ekey 的来源保持不可用。
 
 新的歌词解析入口保持 `[start,duration]word(start,duration)` 的毫秒语义，并支持 XML 包装与小时级 LRC 标签。原有 `Lyric`/`QrcLyric` 接口保留兼容，宿主应使用 `parse_playback_*` 获取绝对时间。
 

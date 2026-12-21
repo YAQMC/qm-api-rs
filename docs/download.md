@@ -156,7 +156,13 @@ let source = client
 //   source.url: 可直接请求的播放地址; source.ekey / source.encrypted: 供流式解密
 //   source.result = 104003 时表示无播放权限, url 为空
 
-// 3b. 或获取原始响应
+// 3b. 播放器推荐入口: 仅遇权限/不可播时逐档降级, 返回第一个实际可播放来源
+let playable = client
+    .song
+    .best_playable(&song, Some(&credential), true)
+    .await?;
+
+// 3c. 或获取原始响应
 let (quality, urls) = client
     .song
     .get_best_song_url(&song, Some(&credential), true)
@@ -167,6 +173,13 @@ let (audio, ext) = client
     .song
     .download_quality(&song, quality, Some(&credential))
     .await?;   // ext: flac / ogg / mp4 ...
+std::fs::write(format!("{}.{}", song.mid, ext), &audio)?;
+
+// 4b. 或自动选择最高可用音质后下载并解密
+let (quality, audio, ext) = client
+    .song
+    .download_best(&song, Some(&credential))
+    .await?;
 std::fs::write(format!("{}.{}", song.mid, ext), &audio)?;
 ```
 
@@ -181,6 +194,9 @@ cargo run --example vip_demo
 `SongQuality` 档位: `Master`(臻品母带) > `AtmosDb`(杜比全景声) > `Atmos2`(臻品音质) >
 `Atmos51`/`Atmos71` > `Nac` > `Flac`(SQ 无损) > `Ogg640` > `Ogg320` > `Mp3_320` > ...
 支持加密版本 (`has_encrypted`) 的音质在解密后即恢复为原始 FLAC/OGG。
+`best_playable` 会在当前档位权限不足或不可播时逐档降级，返回第一个 `playable()` 来源；
+限流、鉴权失效、协议或网络错误会立即返回。`get_best_song_url` / `media_source` 只选择
+最高可用档位，不逐档探测实际可播放性；`download_best` 同样在权限错误时继续降级。
 
 > 说明: 高音质播放/下载需要该账号具备对应绿钻/超级会员权益; 库本身不绕过任何权限校验。
 

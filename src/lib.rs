@@ -36,11 +36,12 @@
 //! - `Client::sound_power` —— 音响力、好友听歌榜与勋章入口
 //! - `Client::listen_report` —— 听歌报告 (主页、音乐年龄/心情、口味多样性、歌手星图等)
 //! - `Client::comment` —— 评论
-//! - `Client::recommend` —— 推荐
-//! - `Client::discovery` —— Web 分类、播客、新 MV、焦点卡和区域页
-//! - `Client::device_playback` —— 同账号跨平台播放快照与显式播放状态上报
+//! - `Client::recommend` —— 推荐、手机端首页楼层与 36 首推荐入口卡
+//! - `Client::discovery` —— Web 分类、播客、新 MV、焦点卡、区域页与结构化卡片目标
+//! - `Client::device_playback` —— 同账号跨平台播放快照、设备列表/同步与显式播放状态上报
+//! - `Client::play_report` —— Android 播放时长流水上报
 //! - `Client::user` —— 用户
-//! - `Client::login` —— 登录 (QQ/微信二维码, 手机验证码)
+//! - `Client::login` —— 登录 (QQ/微信二维码、手机验证码、手机 / PC 客户端 MQTT 二维码)
 //! - `Client::helper` —— 上传等辅助接口
 //! - `Client::private_message` —— 私信
 

@@ -91,11 +91,15 @@ client.set_credential(pc_credential);
 Android 与 Desktop 平台上下文。桌面端需要以 PC 身份登录时应选择 `QRLoginType::Pc`，
 不要因为扫码设备运行 QQ 音乐 App 就选择 `Mobile`。
 
-底层也暴露 `login.checking_mobile_qrcode(&qr, timeout)`，返回 `Vec<QRLoginResult>`
-事件序列（`Scan` → `Conf` → `Done` / `Refuse` / `Timeout`）。
+`get_mobile_qr()` / `get_pc_qr()` 分别是 `get_qrcode(QRLoginType::Mobile / Pc)` 的便捷封装。
+底层也暴露 `login.checking_mobile_qrcode(&qr, timeout)`，返回 `Vec<QRLoginResult>` 事件序列
+（`Scan` → `Conf` → `Done` / `Refuse` / `Timeout`），同时支持 `Mobile` 与 `Pc`。
 
 > 事件推送消息类型: `scanned`(已扫码) / `canceled`(取消) / `timeout`(超时) /
 > `cookies`(登录成功, 携带凭证) / `loginFailed`(失败)。
+>
+> MQTT WebSocket 使用独立的 Rustls 0.23 connector，显式选择 `ring` provider 与
+> `webpki-roots` 根证书；当前 HTTP 代理配置不会代理这条连接。
 
 ## 手机验证码登录
 
@@ -164,8 +168,10 @@ let mut session = QRCodeLoginSession::new(client.login.clone(), QRLoginType::Qq)
 let _events = session.iter_events().await?;
 ```
 
-手机客户端 MQTT 登录请使用 `wait_qrcode_login` / `checking_mobile_qrcode`
-（`timeout` 是整个二维码生命周期的总时限, 连接期间会按 Keep Alive 发送 ping）。
+手机 / PC 客户端 MQTT 登录请使用 `wait_qrcode_login` / `iter_events`，或直接调用
+`checking_mobile_qrcode`（`timeout` 是整个二维码生命周期的总时限，连接期间会按
+Keep Alive 发送 ping）。`next_event()` 只用于 QQ / 微信 HTTP 轮询；对 `Mobile` / `Pc`
+调用会返回 `ValueError`，提示使用 MQTT 流程。
 
 ## 登录错误码
 

@@ -1,7 +1,8 @@
 # 模块 API 参考
 
-> 所有方法均为 `async fn`，返回 `Result<T, QmError>`。
-> 需要登录的接口在未登录时会返回 `QmError::CredentialInvalid`。
+> 业务请求方法通常为 `async fn`，返回 `Result<T, QmError>`；构造器、枚举辅助与
+> 纯数据处理方法为同步 `fn`。需要登录的接口在未登录时会返回
+> `QmError::CredentialInvalid`。
 >
 > **Raw 透传**：以 `raw_` 前缀命名的方法用于桌面客户端协议互操作，直接
 > 透传未验证的 `serde_json::Value` 参数与响应，仅作为底层能力；稳定业务代码
@@ -11,8 +12,9 @@
 
 ### Web 目录与推荐
 
-以下方法在库内固定 Web 请求信封，调用方不需要构造 QQ URL、module/method 或原始响应层级。
-它们不等同于同名 Android 服务；原有方法继续保留。
+以下入口把 Web / 手机首页推荐协议收口为类型化接口，调用方不需要构造 QQ URL、
+module/method 或原始响应层级。Web 公共接口固定匿名；手机首页楼层固定 Android comm；
+`get_daily_recommendation` 访问官方 Mac 首页并使用显式凭据。
 
 | 入口 | 参数 | 返回 |
 | --- | --- | --- |
@@ -25,10 +27,10 @@
 | `client.recommend.get_web_home_feed` | page（从 1 开始）、seen_shelves、cached_shelf_ids、显式 Credential | 个性化 Feed 楼层 |
 | `client.recommend.get_web_songlists` | offset、limit（1–100） | 公共推荐歌单摘要 |
 | `client.recommend.get_web_newsongs` | kind（上游新歌类型） | 公共新歌列表 |
-| `client.recommend.get_home_module` | module_id、shelf_id、seen_ids | 手机端首页单楼层刷新（卡片含 song_id/cover/tempVKey） |
-| `client.recommend.get_home_feed_modules` | seen_ids | 手机端首页整页楼层（含 `extra_info.moduleID`、标题与卡片） |
-| `client.recommend.get_minister_recommendations` | seen_ids | 首页“大家都在听”36 首推荐（完整 Song） |
-| `client.recommend.get_minister_recommendations_detailed` | seen_ids | 同上，并附带服务端下发的模块标题 |
+| `client.recommend.get_home_module` / `_with_credential` | module_id、shelf_id、seen_ids、可选显式 Credential | 手机端首页单楼层刷新（卡片含 song_id/cover/tempVKey） |
+| `client.recommend.get_home_feed_modules` / `_with_credential` | seen_ids、可选显式 Credential | 手机端首页整页楼层（含 `extra_info.moduleID`、标题与卡片） |
+| `client.recommend.get_minister_recommendations` / `_with_credential` | seen_ids、可选显式 Credential | 首页“大家都在听”36 首推荐（完整 Song） |
+| `client.recommend.get_minister_recommendations_detailed` / `_with_credential` | seen_ids、可选显式 Credential | 推荐歌曲、服务端标题与首页入口卡 `shortcuts` |
 | `client.search.search_songlists` | keyword、num、page（从 1 开始） | Android 歌单搜索分页，兼容数字/字符串字段 |
 
 ### 同账号跨平台当前播放
@@ -69,6 +71,8 @@ let devices = client.device_playback.get_listening_device_list().await?;
 for device in &devices {
     println!("{} {} ct={} sync={}", device.uid, device.text, device.ct, device.sync_enabled());
 }
+// 显式指定账号快照，不继承 Client 默认账户：
+let devices = client.device_playback.get_listening_device_list_for(&credential).await?;
 client.device_playback.set_sync_status(&uid, ListeningSyncStatus::Disabled).await?;
 client.device_playback.delete_listening_device(&uid).await?;
 ```
@@ -94,6 +98,13 @@ Android 配置发送。设备列表中的 `ct + updateTimestampSec` 可与当前
 个性化 Web Feed 必须显式提供凭据，不修改或继承 Client 的默认账户。上述公共 Web 方法
 显式使用匿名身份，即使 Client 默认平台为 Android 或已经登录也不带入该账户。
 CGI 的空 Cookie header 是隔离信号，自定义 transport 不得移除它再从 Cookie jar 补登录信息。
+
+`FeedCard` 暴露 `id`、`title`、`subtitle`、`cover_url`、`play_count`、`kind`、`scheme` 与
+`target`。`play_count` 取自 `miscellany.cnt_content`；`target: Option<FeedCardTarget>` 把受约束的
+`qqmusic://qq.com/...` scheme 解析为 `Album`（`/ui/album`）、`Playlist`
+（`/ui/gedan|playlist|songlist`）、`Artist`（`/ui/singer|artist`）、`Song`（`/ui/song`）、
+`Mv`（`/ui/mv`）或 `Url`（`/ui/openUrl`，只接受 `https://y.qq.com/...`）。未知、畸形或带
+用户信息/显式端口的 scheme 保留原始 `scheme` 并让 `target = None`，不会令整个 shelf 解码失败。
 
 Web Discovery 与推荐区分合法空列表、未知卡片类型和畸形数据：未知类型保留为 `Other`；
 缺失列表或畸形条目返回错误，不转为空成功。歌单搜索兼容方法允许跳过单个非对象条目，
@@ -171,8 +182,8 @@ let transport: Arc<dyn ApiTransport> = Arc::new(/* 你的实现 */);
 let client = Client::new_with_transport(None, None, transport);
 ```
 
-> 说明：当前仅支持 HTTP 代理；未暴露 DNS resolver/resolve 配置。MQTT 手机端
-> 扫码登录使用独立的 WebSocket 连接，不经过该代理，也不走 `ApiTransport`。
+> 说明：当前仅支持 HTTP 代理；未暴露 DNS resolver/resolve 配置。手机 / PC 客户端
+> MQTT 扫码登录使用独立的 WebSocket 连接，不经过该代理，也不走 `ApiTransport`。
 
 ### 限流
 
@@ -297,6 +308,17 @@ song.query_song(&[SongQueryInfo::by_mid(mid)]) -> QuerySongResponse
 song.get_song_urls(&[SongFileInfo], &SongFileType, credential: Option<&Credential>) -> GetSongUrlsResponse
 song.get_cdn_dispatch() -> GetCdnDispatchResponse
 
+// 公开歌曲页链接
+canonical_song_url(song_id: &str) -> Option<String>            // 经过校验的 https://y.qq.com/ 页面
+
+// 可用音质与媒体来源 (播放器入口)
+song.available_qualities(&song) -> Vec<SongQuality>
+song.get_best_song_url(&song, credential, allow_encrypted) -> (SongQuality, GetSongUrlsResponse)
+song.media_source(&song, credential, allow_encrypted) -> MediaSource
+song.best_playable(&song, credential, allow_encrypted) -> MediaSource
+song.download_quality(&song, quality, credential) -> (Vec<u8>, String)
+song.download_best(&song, credential) -> (SongQuality, Vec<u8>, String)
+
 // 详情 / 相似 / 标签
 song.get_detail(value: &str /* id 或 mid */) -> GetSongDetailResponse
 song.get_similar_song(songid) -> GetSimilarSongResponse
@@ -345,10 +367,18 @@ song.raw_get_url_vkey(param) -> Value                      // 桌面端下载链
 - `get_bullets` 的 `subjectId` 传歌曲 mid（`subjectType` 固定 0），`startTime` 是播放进度秒数；单次响应可达数百 KB，按 `endTime` 分段拉取。曲末之后服务端会返回 `normal: null`（已按空数组处理），且 `hasMore` 仍可能为 1，不能单靠它判断结束；应结合歌曲时长与 `endTime` 停止。MV 弹幕走同一服务，`subjectId` 传 MV vid、`subjectType` 用 250/251，暂未封装。
 - `get_listening_entrance` 的 `message` 常回空对象，模型已容错；`cnt` 实时变化。
 
+播放器取流推荐 `best_playable`：它按 `available_qualities` 从高到低尝试，仅当前档位
+权限不足或不可播时降级，并返回第一个 `MediaSource::playable()` 的来源；限流、鉴权失效、
+协议或网络错误会立即返回。`media_source` 只解析最高可用档位；`download_best` 在权限错误时
+继续降档下载/解密。完整示例见 [下载歌曲](./download.md)。
+
 `SongFileInfo` 构建器：
 
 ```rust
-SongFileInfo::new(mid).with_type(SongFileType::Flac).with_song_type(0).with_media_mid(media_mid)
+SongFileInfo::new(mid)
+    .with_type(SongFileType::Flac)                 // 或 .with_type_ref(&SongFileType::Flac)
+    .with_song_type(0)
+    .with_media_mid(media_mid)
 ```
 
 ## search（搜索）
@@ -358,6 +388,7 @@ search.search_by_type(keyword, SearchType, num, page, selectors: &[SearchSelecto
     -> SearchByTypeResponse
 // 字段: song/singer/album/songlist/mv/user/audio_alum, nextpage, total_num 等
 
+search.search_songs(keyword, num, page) -> Vec<Song>              // 歌曲搜索快捷封装，仅返回当前页 Song
 search.general_search(keyword, page, num, searchid, page_start, highlight) -> GeneralSearchResponse
 search.get_hotkey() -> HotkeyResponse
 search.get_hotkey_all_business() -> GetHotkeyAllBusinessResponse  // 手机端多榜热搜, 匿名可用
@@ -366,6 +397,10 @@ search.quick_search(keyword) -> QuickSearchResponse
 ```
 
 `get_hotkey_all_business` 一次返回 5 个业务榜（`hotkey` 热门搜索 / `weibo` 微博热搜 / `collect` 收藏人气榜 / `tiktok` 抖音热搜 / `audiobook` 听书热搜）：`businesses` 是榜单元信息，`hotkeys_of(business)` 取对应榜的热搜词（`query` / `description` / `score` / `jump_url` 等）。响应可达 300 KB 级。
+
+`search_songs` 只返回当前页的 `Song` 基础模型；需要筛选/原唱等搜索元数据时使用
+`search_by_type(..., SearchType::Song, ...)` 并读取 `SongSearch`。`SongSearch::tag` 是服务端原样角标码，
+已观察到 `11` 表示“原唱”，官方客户端可据此展示原唱标签。
 
 `SearchType` 枚举：`Song(0)` `Singer(1)` `Album(2)` `Songlist(3)` `Mv(4)` `Lyric(7)` `User(8)` `Ringtone(10)` `AudioAlbum(15)` `Audio(18)`。
 
@@ -508,6 +543,8 @@ listen_report.get_play_curve(start_date: Option<&str>, end_date: Option<&str>, c
 ```rust
 comment.get_song_comments(&SongCommentsRequest) -> SongCommentsPage
 comment.get_song_comments_with_cancellation(&SongCommentsRequest, CancellationToken) -> SongCommentsPage
+comment.get_song_comments_with_credential(&SongCommentsRequest, Option<&Credential>) -> SongCommentsPage
+comment.get_song_comments_with_credential_and_cancellation(&SongCommentsRequest, Option<&Credential>, CancellationToken) -> SongCommentsPage
 comment.song_comments_pages(SongCommentsRequest, CancellationToken) -> Pager<SongCommentsPage>
 comment.get_comment_count(biz_id, CommentBizType, biz_sub_type) -> CommentCountResponse
 comment.get_hot_comments(biz_id, page_num, page_size, last_seq, CommentBizType, sub_type) -> CommentListResponse
@@ -515,6 +552,7 @@ comment.get_new_comments(biz_id, page_num, page_size, last_seq, CommentBizType, 
 comment.get_recommend_comments(biz_id, page_num, page_size, last_seq, CommentBizType, sub_type) -> CommentListResponse
 comment.get_moment_comments(biz_id, page_size, last_pos, CommentBizType, sub_type) -> MomentCommentResponse
 comment.add_comment(biz_id, content, reply_cmt_id, CommentBizType, sub_type, credential) -> AddCommentResponse
+comment.set_comment_praise(cm_id, liked: bool, credential) -> PraiseCommentResponse
 comment.delete_comment(cm_id, credential) -> bool
 
 // 桌面客户端互操作 — Raw 透传 (schema 未 live 验证)
@@ -529,6 +567,13 @@ comment.raw_update_hot_comment(param, credential) -> Value   // 更新热评状�
 按需取页，无总评论数限制；用 `next().await` 消费和释放各页，避免 `collect()` 累积整个评论区。
 每页响应有独立的 4 MiB 解压字节保护及取消支持，详见 [QQ 协议与宿主边界](api-ownership.md)。
 
+默认评论读取接口始终按匿名身份请求，不继承 Client 登录态；需要让 `IsPraised` 等字段反映查看者时，
+用 `get_song_comments_with_credential` 显式传 `Some(&credential)`，传 `None` 仍保持匿名。
+`CommentItem::location` 是服务端下发的 IP 属地文本。`add_comment`、`set_comment_praise`（`Type=1`
+点赞 / `Type=2` 取消点赞）与 `delete_comment` 属于远端写入，使用 `RetryClass::Write`，结果不明时
+不会自动重放；`AddCommentResponse` 与 `PraiseCommentResponse` 保留 `sub_code` / `msg`，可通过
+`succeeded()` 判断业务是否成功。
+
 ## recommend（推荐）
 
 ```rust
@@ -540,12 +585,14 @@ recommend.get_radar_recommend(page) -> RadarRecommendResponse
 recommend.get_radar_recommend_with_request(request, credential) -> RadarRecommendResponse
 recommend.get_recommend_songlist(page, num) -> RecommendSonglistResponse
 recommend.get_recommend_newsong(type) -> RecommendNewSongResponse
+recommend.get_daily_recommendation(credential) -> DailyRecommendationResponse  # 账号临时 songlist_id
 recommend.get_home_feed_modules(seen_ids) -> Vec<HomeModule>          # 整页 feed, 含 moduleID/标题
+recommend.get_home_feed_modules_with_credential(seen_ids, credential) -> Vec<HomeModule>
 recommend.get_home_module(module_id, shelf_id, seen_ids) -> HomeModule
 recommend.get_home_module_with_credential(module_id, shelf_id, seen_ids, credential) -> HomeModule
 recommend.get_minister_recommendations(seen_ids) -> Vec<Song>
 recommend.get_minister_recommendations_with_credential(seen_ids, credential) -> Vec<Song>
-recommend.get_minister_recommendations_detailed(seen_ids) -> MinisterRecommendations  # { title, songs }
+recommend.get_minister_recommendations_detailed(seen_ids) -> MinisterRecommendations  # { title, songs, shortcuts }
 recommend.get_minister_recommendations_detailed_with_credential(seen_ids, credential) -> MinisterRecommendations
 ```
 
@@ -557,13 +604,21 @@ recommend.get_minister_recommendations_detailed_with_credential(seen_ids, creden
 
 `get_autoplay` 与 `get_guess_recommend`（电台流）互补：传入当前队列最近的 1–3 首 songid，服务端按队列续推完整曲目，单次上限 `modules::recommend::MAX_AUTOPLAY_AMOUNT = 50`；`GetAutoPlayListResponse::songs()` 直接取曲目列表，`song_col_cnt` 是播放量文案（如 `2000w+`）。
 
-`get_minister_recommendations_detailed` 已按此实现：先读整页 feed 的 207 楼层，缺失时才退回硬编码的 `minister@5@liked_songs` 刷新。该接口固定按 Android 平台构造 comm/UA：Web 布局下服务端不会下发 minister 楼层（shelf 207）。`get_minister_recommendations` 是其上的便捷封装：去重后批量补全为完整 `Song`；`get_minister_recommendations_detailed` 额外返回服务端下发的楼层标题，供宿主直接展示真实文案。标题按手机端规则拼成：`HomeModule::display_title()` = `title_template.replaceFirst("{String}", title_content)`，例如 `title_template = "「{String}」，这是你的惊喜好歌✨"`、`title_content = "昵称"` → `「昵称」，这是你的惊喜好歌✨`；`title_content` 也可能是歌手名、歌名或纯文案（此时模板无占位符）。原始字段分别保留在 `HomeModule::title_template` 与 `HomeModule::title` 中。
+`get_minister_recommendations_detailed` 已按此实现：先读整页 feed 的 207 楼层，缺失时才退回硬编码的 `minister@5@liked_songs` 刷新。该接口固定按 Android 平台构造 comm/UA：Web 布局下服务端不会下发 minister 楼层（shelf 207）。`get_minister_recommendations` 是其上的便捷封装：去重后批量补全为完整 `Song`；`get_minister_recommendations_detailed` 还返回服务端下发的楼层标题，供宿主直接展示真实文案。标题按手机端规则拼成：`HomeModule::display_title()` = `title_template.replaceFirst("{String}", title_content)`，例如 `title_template = "「{String}」，这是你的惊喜好歌✨"`、`title_content = "昵称"` → `「昵称」，这是你的惊喜好歌✨`；`title_content` 也可能是歌手名、歌名或纯文案（此时模板无占位符）。原始字段分别保留在 `HomeModule::title_template` 与 `HomeModule::title` 中。
+
+`MinisterRecommendations::shortcuts` 收集同次首页 feed 第一排（shelf 301 / `recforyou@`）的入口卡，
+只保留 `type=500` 且 id 为正整数的歌单卡（如百万收藏、歌手漫游、新歌推荐），按 id 去重并过滤
+游戏/活动运营位。`HomeModuleCard` 保留 `id`、`title`、`subtitle`、`cover_url`、`jump_type`、
+`subtype`、`card_type`、`temp_vkey` 与 `shelf_type`。`get_daily_recommendation` 则从官方 Mac
+首页解析当前账号的 `data-rid` 临时歌单入口，返回 `songlist_id`，不可当作稳定公共歌单 ID 持久化。
 
 ## user（用户）
 
 ```rust
+user.get_current_profile(&Credential, CancellationToken) -> CurrentUserProfile  // 当前账号资料映射, 不串号
 user.get_homepage(euin, credential) -> UserHomepageResponse      // 未登录时自动使用占位凭证
 user.get_vip_info(credential) -> UserVipInfoResponse             // 需要登录
+user.is_vip(credential) -> bool                                  // 绿钻/超级会员/星级会员任一权益
 user.get_follow_singers(euin, page, num, credential) -> UserRelationListResponse
 user.get_fans(euin, page, num, credential) -> UserRelationListResponse
 user.get_friend(page, num, credential) -> UserFriendListResponse
@@ -602,10 +657,17 @@ user.raw_get_collect_album_list(param, credential) -> Value // 收藏专辑列�
 > 详见 [experimental](./experimental.md)。
 
 `get_music_gene`（`music.recommend.UserProfileSettingSvr/GetProfileReport`，传目标账号的 `encuin`）返回完整的
-音乐基因：`listening_report.report` 是近几个月的 `{month, num}` 播放数，另有 `ages`（音乐年龄）、
-`personality`（MBTI）、`time_preference`（时段口味）、`genres`（流派）、`singers`（偏爱歌手）、
-`status_index`（压力/孤独/含糖/鸡血值）、`character_color`、`bpm`、`grooving`、`main_description`（人格文案）
-和原始 `music_tastes`。`is_visit_account` 是服务端下发的 0/1 整数。
+音乐基因：`user_info_card` 保留 `head_url`、`nick_name`、`signature`、`encryption_account` 与 `preferences`；
+另有 `listening_report`（当前月及按月播放数）、`sort_array` 与 `is_visit_account`（服务端 0/1 整数）。
+各卡片的 `Base` 保留 `english_name`、`id`、`key_word`、`pic`、`show_type`、`slogan` 与 `type_title`，
+顶层字段包含 `ages`（音乐年龄）、`bpm`（`Base` / `CardBPMActExt` / `MaxScore` / `MinScore`）、
+`character_color`、`deepseek_interpretation`、`genres`、`grooving`（`Base` / `Level`）、
+`main_description`（`Description` / `Bootstrapping{jump_title,logo_name,scheme,title}`）、`music_tastes`、
+`personality`（`Base` / `GuideScheme` / `GuideTxt` / `RealMBTI`）、`singers`、`slow_degrees`、
+`status_index`（`Base` / `ShowType`，条内保留 `StatusTimes`）与 `time_preference`；服务端返回 `null`
+的列表字段按空数组处理。
+
+`get_current_profile` 只读取当前 `Credential` 对应账号的映射项并支持取消，避免并发多账号时以其他账号资料兜底。
 
 `get_music_profile_list` 返回若干行，每行若干卡片；`MusicProfileCard::song_ids` 是服务端排序后的歌曲 id
 （卡片只带 id），再用 `get_music_profile_detail_with_ext(card.cmd, &card.tj_report, card.ext, credential)` 取完整 `tracks`（已是 `Song`，周榜约
@@ -661,18 +723,27 @@ user.raw_get_collect_album_list(param, credential) -> Value // 收藏专辑列�
 已取消、格式错误、业务失败和无效身份不产生可持久化会话；登录类型以请求选定的 provider
 为准。请求载荷构造与响应字段解码均为库内实现，外部不暴露“只构造但不执行”的业务 API。
 
-桌面 QQ 二维码使用 `auth::create_desktop_qr` 和 `auth::poll_desktop_qr`。库负责
+纯 URL 构造由 `LoginApi::build_oauth_authorize_url`、`build_oauth_mobile_authorize_url`
+与 `build_oauth_authorize_url_for` 提供，不执行网络请求或交换授权码。桌面 QQ 二维码使用
+`auth::create_desktop_qr` 和 `auth::poll_desktop_qr`。库负责
 `ptqrshow`、`ptqrlogin`、`check_sig`、QQ authorize 和最终 code exchange；`ptqrtoken`
 采用参考实现的 hash33 默认 0 种子，`g_tk` 采用 5381。手机 QR 系统浏览器地址使用
 `auth::mobile_qr_launch_url`，OAuth 宿主回调校验共享 `auth::oauth_callback_contract`。
 
 新挑战显式发送空 Cookie，轮询只发送该挑战的 qrsig。所有文本/图片响应有读取上限，
-非轮询步骤不自动重放；重复关键 header、畸形 `ptuiCB`、非预期最终 URL、跨域/错路径
-跳转和重复授权码均拒绝。宿主仍负责登录尝试生命周期、state、窗口导航与安全持久化。
+非轮询步骤不自动重放；桌面 QQ 实时轮询同时接受带/不带结尾分号的完整 `ptuiCB(...)`，
+但仍拒绝截断、重复或尾随垃圾，以及非预期最终 URL、跨域/错路径跳转和重复授权码。
+宿主仍负责登录尝试生命周期、state、窗口导航与安全持久化。
 
 ```rust
 login.get_qrcode(QRLoginType) -> QR                       // QQ / WX / Mobile / Pc
-login.check_qrcode(&QR) -> QRLoginResult
+login.get_qq_qr() -> QR                                   // QQ 便捷入口
+login.get_wx_qr() -> QR                                   // 微信便捷入口
+login.get_mobile_qr() -> QR                               // 手机客户端身份 (ct=11)
+login.get_pc_qr() -> QR                                   // PC 客户端身份 (ct=19)
+login.check_qrcode(&QR) -> QRLoginResult                  // QQ / 微信 HTTP 轮询
+login.checking_mobile_qrcode(&QR, timeout) -> Vec<QRLoginResult>  // Mobile / Pc MQTT
+login.checking_mobile_qrcode_observed(&QR, timeout, observer) -> Vec<QRLoginResult>
 login.send_authcode(phone, is_encrypted, country_code) -> PhoneAuthCodeResult
 login.phone_authorize(phone, is_encrypted, auth_code) -> Credential
 login.check_expired(credential) -> bool
@@ -693,17 +764,23 @@ helper.raw_query_update(cv) -> Value   // 客户端更新检查 (官方桌面端
 use qqmusic_api::UploadFileSession;
 use std::path::PathBuf;
 
-let session = UploadFileSession::new(client.helper.clone(), "songlist");
-let objects = session.upload(&[PathBuf::from("cover.png")]).await?;
+let files = [PathBuf::from("cover.png")];
+let session = UploadFileSession::new(client.helper.clone(), "songlist")
+    .with_credential(credential);
+session.prepare(&files).await?;              // 可复用本次 InitUpload 计划
+let objects = session.upload(&files).await?;
 println!("URL: {}", objects[0].url.url);
 ```
 
-`InitUploadFileDict { file_sha1, file_name, file_size }` 可由 `UploadFileSession::get_file_info(path)` 计算。
+`InitUploadFileDict { file_sha1, file_name, file_size }` 可由 `UploadFileSession::get_file_info(path)`
+计算，`sha1_file(path)` 提供流式 SHA1 摘要。`prepare` 与 `upload` 共用 session 级事务锁，避免同一会话的
+上传计划被并发覆盖；当前 `upload()` 在单个 session 内按文件顺序串行执行，不同 session 可独立并发。
+`with_max_concurrency` 仅设置公开配置字段 `max_concurrency`。
 
 ## 登录会话工具
 
 ```rust
-use qqmusic_api::{PhoneLoginSession, QRCodeLoginSession, QRLoginType};
+use qqmusic_api::{PhoneLoginSession, PollInterval, QRCodeLoginSession, QRLoginType};
 
 // 手机验证码会话
 let mut phone = PhoneLoginSession::new(client.login.clone(), "13800138000", false, 86);
@@ -711,10 +788,14 @@ phone.send_authcode().await?;
 let credential = phone.authorize("123456").await?;
 
 // 二维码登录会话
-let mut session = QRCodeLoginSession::new(client.login.clone(), QRLoginType::Qq);
+let mut session = QRCodeLoginSession::new(client.login.clone(), QRLoginType::Qq)
+    .with_interval(PollInterval::default())        // 可用 scanned_interval() / error_interval() 查看退避
+    .with_emit_repeat(false)
+    .try_with_timeout(300.0)?;                     // 总超时（秒）
 let qr = session.get_qrcode().await?;              // 拿到二维码给用户扫
-// GUI 实时事件: session.next_event().await?
-// 便利收集: session.iter_events().await?  (等到结束才返回 Vec)
+// QQ / 微信 GUI: 循环 session.next_event().await? 逐个处理事件
+// QQ / 微信汇总: session.iter_events().await? 直到终端状态才返回 Vec
+// Mobile / Pc MQTT: 使用 iter_events() 或 wait_qrcode_login()；next_event() 不支持这两类
 let credential = session.wait_qrcode_login().await?;
 client.set_credential(credential);
 ```

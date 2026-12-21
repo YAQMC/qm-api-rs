@@ -12,7 +12,7 @@
 
 ## 特性
 
-- 🎵 涵盖常见 API：歌曲 / 搜索 / 歌手 / 专辑 / 歌词 / MV / 排行榜 / 歌单 / 音响力 / 评论 / 推荐 / 用户 / 登录 / 私信 / 跨端播放快照 / 上传辅助
+- 🎵 涵盖常见 API：歌曲 / 搜索 / 歌手 / 专辑 / 歌词 / MV / 排行榜 / 歌单 / 音响力 / 评论 / 推荐 / 用户 / 登录 / 私信 / 听歌报告 / 跨端播放与设备同步 / 播放上报 / 上传辅助
 - 🚀 调用简便，函数命名易懂，方法均带详细文档
 - ⚡ 完全异步（`tokio` + 可注入 `ApiTransport`，默认 reqwest 0.12）
 - 🔐 内置签名算法（`zzc_sign`）与 QRC 歌词 3DES 解密
@@ -21,7 +21,7 @@
 - 🔓 内置 **QMCv2 加密音质解密**（QMCDecode Map/RC4 + EKey TEA）
 - 📝 **LRC/QRC 歌词解析器**（`lyric_parser`）
 - 👥 **多账号凭证管理**（`CredentialStore` 持久化 + 自动刷新）
-- 🌐 **代理支持**（`Client::new_with_proxy`）
+- 🌐 **HTTP 代理支持**（`Client::new_with_proxy`；MQTT 登录 WebSocket 为独立连接，不受该代理控制）
 - 🧰 附带 axum HTTP 服务示例（`examples/web_server.rs`）与设备指纹持久化
 
 ## 安装
@@ -66,33 +66,35 @@ cargo run --example demo
 - [架构与签名](./docs/architecture.md)
 - [QQ 协议与宿主边界](./docs/api-ownership.md)
 - [模块 API 参考](./docs/modules.md)
+- [Experimental 接口](./docs/experimental.md)
 
 ## 模块概览
 
 | 模块 | 说明 | 主要方法 |
 | --- | --- | --- |
-| `client.song` | 歌曲 | `get_song_urls`, `get_detail`, `get_similar_song`, `get_sheet(SheetType)` 等；`canonical_song_url` 生成经过验证的公开歌曲页链接 |
-| `client.search` | 搜索 | `search_by_type`, `search_songlists`, `general_search`, `get_hotkey`, `complete`, `quick_search` |
+| `client.song` | 歌曲与媒体 | `get_song_urls`, `get_detail`, `available_qualities`, `media_source`, `best_playable`, `download_best`, `get_sheet(SheetType)` 等；`canonical_song_url` 生成经过验证的公开歌曲页链接 |
+| `client.search` | 搜索 | `search_by_type`, `search_songs`, `search_songlists`, `general_search`, `get_hotkey`, `get_hotkey_all_business`, `complete`, `quick_search`；`SongSearch::tag` 保留原唱角标 |
 | `client.singer` | 歌手 | `get_info`, `get_songs_list_with_order`, `get_album_list_with_filter`, `get_mv_tag`, `get_mv_list_with_filter` 等 |
 | `client.album` | 专辑 | `get_detail`, `get_song`, `get_new_album` |
 | `client.lyric` | 歌词 | `get_lyric`（自动 QRC 解密）, `get_ai_dict` 等 |
 | `client.mv` | MV | `get_detail`, `get_mv_urls`, `get_mv_list` |
 | `client.top` | 排行榜 | `get_category`, `get_detail`, `get_web_detail` |
-| `client.discovery` | Web 发现 | `categories`, `podcasts`, `new_mvs`, `featured`, `area` |
-| `client.device_playback` | 跨端播放 | `get_other_platform_current_playlist` (只读快照)、`report_listening_music` (显式状态上报) |
+| `client.discovery` | Web 发现 | `categories`, `podcasts`, `new_mvs`, `featured`, `area`；`FeedCard` 含 `play_count`、`scheme` 与类型化 `target` |
+| `client.device_playback` | 跨端播放 | `get_other_platform_current_playlist`（只读快照）、`report_listening_music`（显式状态上报）、`get_listening_device_list`、`set_sync_status`、`delete_listening_device` |
 | `client.play_report` | Android 听歌流水 | `report_play_duration` (显式上报单曲播放时长，需要登录，不自动重试) |
 | `client.songlist` | 歌单 | `get_detail`, `create`, `delete`, `add_songs`, `reorder_songs`, `like_song` 等 |
 | `client.sound_power` | 音响力 | `get_detail`, `get_hugevip_rule`, `get_friend_rank`, `get_medal_entry`, `get_tasks` 等 |
 | `client.listen_report` | 听歌报告 | `get_home`, `get_overview`, `get_listen_age`, `get_mood_report`, `get_taste_diversity`, `get_star_atlas`, `get_lyric_keyword`, `get_listen_time`, `get_moment_cards_by_date` 等 |
-| `client.comment` | 评论 | `get_hot_comments`, `get_new_comments`, `add_comment` 等 |
-| `client.recommend` | 推荐 | `get_web_home_feed`, `get_web_songlists`, `get_web_newsongs`, `get_home_feed_modules`, `get_home_module`, `get_minister_recommendations`；原有 Home / Guess / Radar / Daily 接口保持兼容 |
-| `client.user` | 用户 | `get_homepage`, `get_vip_info`, `get_created_songlist`, `fav_songlist`, `add_dislike(DislikeIdType)` 等 |
-| `client.login` | 登录 | `get_qrcode`, `check_qrcode`, `send_authcode`, `phone_authorize`, `refresh_credential` |
+| `client.comment` | 评论 | `get_song_comments`, `get_song_comments_with_credential`, `get_hot_comments`, `get_new_comments`, `add_comment`, `set_comment_praise`, `delete_comment`；`CommentItem::location` 为 IP 属地 |
+| `client.recommend` | 推荐 | `get_web_home_feed`, `get_home_feed_modules`, `get_home_module`, `get_minister_recommendations_detailed`, `get_autoplay`, `get_daily_recommendation` 等；详情结果含首页入口卡 `shortcuts` |
+| `client.user` | 用户 | `get_current_profile`, `get_homepage`, `get_music_gene`, `get_music_profile_list`, `get_music_profile_detail_with_ext`, `fav_songlist`, `is_vip` 等 |
+| `client.login` | 登录 | `get_qrcode`（QQ / 微信）、`get_mobile_qr` / `get_pc_qr`（MQTT）、`check_qrcode`, `checking_mobile_qrcode`, `send_authcode`, `phone_authorize`, `refresh_credential` |
 | `client.helper` | 上传辅助 | `init_upload`, `finish_upload`, `UploadFileSession` |
 | `client.private_message` | 私信 | `get_sessions`, `get_messages`, `send_message` 等 |
 
 通用能力：`Pager` / `page` / `offset` 连续翻页，`request_cgi_batch` 批量请求，
-内置令牌桶限流，`PhoneLoginSession`、`QRCodeLoginSession` 登录会话工具，
+内置令牌桶限流，`PhoneLoginSession`、`QRCodeLoginSession`（QQ / 微信 HTTP 轮询与
+Mobile / Pc MQTT 登录）、`UploadFileSession` 上传会话，
 `Client::save_device` / `load_device` 设备指纹持久化，axum HTTP 服务示例
 （`examples/web_server.rs`）。
 
@@ -100,33 +102,32 @@ cargo run --example demo
 
 接口覆盖情况对照参考来源：
 
-- **Python 参考库 (L-1124/QQMusicApi)**：全部 14 个模块的业务方法均已对照实现
+- **Python 参考库 (L-1124/QQMusicApi)**：参考库的 14 个基础模块均已对照实现
   （仅参考接口形状，未复制上游源码），含
   `helper_utils.UploadFileSession` 与 `login_utils.PhoneLoginSession / QRCodeLoginSession`。
+- **官方移动端扩展**：听歌报告（`listen_report`）、Android 播放时长流水（`play_report`）、
+  跨设备播放快照与设备同步（`device_playback`）、评论登录态读取/点赞/IP 属地、
+  多榜热搜、搜索原唱角标、音乐基因完整字段、Web Discovery 结构化目标，
+  以及手机端首页楼层与 36 首推荐入口卡均已提供类型化接口。
 - **桌面客户端互操作**：自主实现了桌面端专用接口，包括
   `IsSongFanByMid / GetFavSonglist / GetUrl / GetUniformSongDetailInfo /
   GetSongDetailInfoListByDirId / IsPlaylistFan / SeqSonglist / do_favor /
   GetReplyCommentList / UpdateHotComment / SRFVipQuery_V2 / get_user_baseinfo_v2 /
   get_favor_list / GetAlbumFavInfo / QueryUpdate`（这些未经 live 验证的接口以
   `raw_*` 前缀提供，未验证的写操作另在 feature `experimental` 下）。
-- **登录**：QQ / 微信二维码、手机验证码、手机客户端二维码（MQTT 5.0 over WebSocket
-  推送，`src/mqtt.rs`）全部支持。
+- **登录**：QQ / 微信二维码、手机验证码、手机与 PC 客户端二维码（MQTT 5.0 over WebSocket，
+  `src/mqtt.rs`；二维码最终凭证交换分别使用 Android / Desktop 平台上下文）全部支持。
+  MQTT WebSocket 使用显式 Rustls/ring 与 webpki roots。
 - **第三方客户端能力**：QMC 加密音质解密（`qmc`）、LRC/QRC 歌词解析（`lyric_parser`）、
-  多账号凭证管理（`credential_store`，可插拔安全后端）、代理支持（`new_with_proxy`）、
-  **VIP 音质**（`MediaSource` 来源描述 + `song.media_source`，播放器直接消费；
-  `song.available_qualities` / `get_best_song_url` / `media::download_quality`
-  + `user.is_vip`，配合你账号已购的 VIP 权益）。
+  多账号凭证管理（`credential_store`，可插拔安全后端）、HTTP 代理支持（`new_with_proxy`；
+  MQTT 为独立 WebSocket，不受该代理控制）、**VIP 音质**（`MediaSource` 来源描述 +
+  `song.media_source` / `best_playable` / `download_best`，播放器可直接消费；
+  `song.available_qualities` / `get_best_song_url` / `download_quality` + `user.is_vip`，
+  配合账号已购的 VIP 权益）。
 
-> 影响排序补充进度：
-> ① 加密音质解密 ✅（QMCv2 Map/分段 RC4，含 EKey V1/EncV2 往返）
-> ③ 凭证自动刷新与多账号 ✅（`CredentialStore`，可插拔安全后端，Debug 已 redaction）
-> ④ 歌词结构化解析 ✅（`lyric_parser`：LRC + QRC 逐字）
-> ⑤ 桌面端完整签名 ✅（`zzc_sign` 与参考逐字节一致，无需 chaos VM）
-> ⑥ 代理配置 ✅（`new_with_proxy`，仅 HTTP 代理；DNS 解析器未暴露，
-> MQTT 为独立 WebSocket 连接也不走该代理）
-> ② VIP 权限 ✅（合规支持：最佳音质选择 + 下载解密 + `is_vip` 检测，权益取决于账号自身）
-> ⚠️ 未 live 验证的写接口已移到 feature `experimental`（默认关闭），见 `docs/experimental.md`。
-> ⑦ 实时推送、⑧ Web 端 OAuth 登录为长周期项。
+> 实现状态：音质选择与解密、凭证管理、歌词解析、桌面签名、HTTP 代理、登录，以及
+> 移动端统计/同步接口均已提供；尚未 live 验证的桌面写接口仍由 feature `experimental`
+> 控制，默认关闭，见 `docs/experimental.md`。
 
 ## 质量门禁
 
@@ -134,7 +135,9 @@ cargo run --example demo
 cargo fmt --check
 cargo test --all-features
 cargo clippy --all-targets --all-features -- -D warnings
-```## 许可证
+```
+
+## 许可证
 
 本项目采用 **[GNU General Public License v3.0 or later](./LICENSE)**。
 

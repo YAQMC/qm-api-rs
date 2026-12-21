@@ -65,7 +65,8 @@ Client
   （间隔 250ms）；`Write` / `AuthPoll` 默认不重试。登录写与歌单/评论等状态
   改变已标为 `Write`。
 
-MQTT 登录推送（`mqtt.rs`）仍走独立 WebSocket，不进入 `ApiTransport`。
+MQTT 登录推送（`mqtt.rs`）走 `wss://mu.y.qq.com:443/ws/handshake` 独立 WebSocket，
+不进入 `ApiTransport`，也不受 `new_with_proxy` 的 HTTP 代理配置控制。
 
 ## CGI 请求流程
 
@@ -182,6 +183,9 @@ Android session 是**账号运行态**：`ApiContext.session_for(platform, crede
    （`scanned/canceled/timeout/cookies/loginFailed`）
 
 支持 CONNACK 服务器重定向（reason `0x9C/0x9D` + `serverReference`）。
+
+WebSocket TLS 使用独立的 Rustls 0.23 connector：显式选择 `ring` crypto provider，
+并仅加载 `webpki-roots` 根证书，不依赖系统根证书或 reqwest TLS 状态。
 
 `try_parse_packet` 保留完整 Fixed Header（含低 4 位标志位），因此 PUBLISH 的
 QoS 1/2 会正确跳过 packet id；`parse_properties` 对未知属性按 MQTT 5 属性注册表
