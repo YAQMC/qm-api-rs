@@ -34,6 +34,8 @@ pub enum QRLoginType {
     Qq,
     Wx,
     Mobile,
+    /// QQ Music PC client QR login (MQTT-backed, scanned with the QQ Music app).
+    Pc,
 }
 
 impl QRLoginType {
@@ -42,6 +44,7 @@ impl QRLoginType {
             QRLoginType::Qq => "qq",
             QRLoginType::Wx => "wx",
             QRLoginType::Mobile => "mobile",
+            QRLoginType::Pc => "pc",
         }
     }
 }

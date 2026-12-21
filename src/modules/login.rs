@@ -485,6 +485,7 @@ impl LoginApi {
         match login_type {
             QRLoginType::Wx => self.get_wx_qr().await,
             QRLoginType::Mobile => self.get_mobile_qr().await,
+            QRLoginType::Pc => self.get_pc_qr().await,
             QRLoginType::Qq => self.get_qq_qr().await,
         }
     }
@@ -589,11 +590,25 @@ impl LoginApi {
 
     /// 获取手机客户端登录二维码 (状态检查需要 MQTT, 参见文档).
     pub async fn get_mobile_qr(&self) -> Result<QR> {
+        self.get_mqtt_qr(QRLoginType::Mobile, Platform::Android)
+            .await
+    }
+
+    /// 获取 QQ 音乐 PC 客户端登录二维码 (状态检查需要 MQTT, 参见文档).
+    ///
+    /// 二维码由 QQ 音乐 App 扫描，但 `CreateQRCode` 使用官方 Windows 客户端的
+    /// `ct=19` / `cv=2201` 参数，因此服务端按 PC 客户端身份签发登录会话。
+    pub async fn get_pc_qr(&self) -> Result<QR> {
+        self.get_mqtt_qr(QRLoginType::Pc, Platform::Desktop).await
+    }
+
+    async fn get_mqtt_qr(&self, qr_type: QRLoginType, platform: Platform) -> Result<QR> {
         let mut opts = RequestOptions::default();
         opts.comm = Some(json!({ "ct": 23, "cv": 0 }));
+        opts.platform = Some(platform);
         opts.retry = RetryClass::Write;
         let mut param = json!({ "tmeAppID": "qqmusic" });
-        let version_params = self.base.build_version_params(None);
+        let version_params = self.base.build_version_params(Some(platform));
         if let Value::Object(map) = version_params {
             for (k, v) in map {
                 param[k] = v;
@@ -616,7 +631,7 @@ impl LoginApi {
             .map_err(|e| QmError::ApiData(format!("解码二维码失败: {e}")))?;
         Ok(QR {
             data: bytes,
-            qr_type: QRLoginType::Mobile,
+            qr_type,
             mimetype: "image/png".into(),
             identifier: qrcode_id.to_string(),
         })
@@ -626,14 +641,14 @@ impl LoginApi {
     pub async fn check_qrcode(&self, qrcode: &QR) -> Result<QRLoginResult> {
         match qrcode.qr_type {
             QRLoginType::Wx => self.check_wx_qr(qrcode).await,
-            QRLoginType::Mobile => Err(QmError::ApiData(
+            QRLoginType::Mobile | QRLoginType::Pc => Err(QmError::ApiData(
                 "手机客户端二维码状态需要 MQTT, 请使用 checking_mobile_qrcode".into(),
             )),
             QRLoginType::Qq => self.check_qq_qr(qrcode).await,
         }
     }
 
-    /// 检查手机客户端二维码登录状态 (基于 MQTT 推送).
+    /// 检查手机 / PC 客户端二维码登录状态 (基于 MQTT 推送).
     ///
     /// 建立 MQTT 连接并订阅 `management.qrcode_login/{qrcode_id}`,
     /// 持续接收服务端推送的登录状态事件. 到达终端事件
@@ -643,7 +658,7 @@ impl LoginApi {
     /// 消息而重新计时. 连接期间按 MQTT Keep Alive (含服务端 override) 发送 PINGREQ.
     ///
     /// Args:
-    ///     qrcode: 由 `get_qrcode(QRLoginType::Mobile)` 获取的二维码对象.
+    ///     qrcode: 由 `get_qrcode(QRLoginType::Mobile | QRLoginType::Pc)` 获取的二维码对象.
     ///     timeout: 整体登录超时; 超时产出 `TIMEOUT` 事件后结束.
     pub async fn checking_mobile_qrcode(
         &self,
@@ -654,7 +669,7 @@ impl LoginApi {
             .await
     }
 
-    /// Run one mobile QR MQTT attempt and report progress as it occurs.
+    /// Run one MQTT QR attempt and report progress as it occurs.
     /// The callback carries only typed, non-sensitive state.
     pub async fn checking_mobile_qrcode_observed(
         &self,
@@ -666,6 +681,15 @@ impl LoginApi {
         use rand::Rng;
         use std::time::Instant;
 
+        let login_platform = match qrcode.qr_type {
+            QRLoginType::Mobile => Platform::Android,
+            QRLoginType::Pc => Platform::Desktop,
+            _ => {
+                return Err(QmError::ValueError(
+                    "MQTT 二维码登录仅支持 Mobile 或 Pc 类型".into(),
+                ));
+            }
+        };
         let qrcode_id = qrcode.identifier.clone();
         let now_ms = now_ms();
         let rand_part: i64 = rand::thread_rng().gen_range(1000..9999);
@@ -744,7 +768,13 @@ impl LoginApi {
                         match msg {
                             Ok(message) => {
                                 if self
-                                    .ingest_mobile_mqtt(&qrcode_id, message, &mut events, &observer)
+                                    .ingest_mobile_mqtt(
+                                        &qrcode_id,
+                                        login_platform,
+                                        message,
+                                        &mut events,
+                                        &observer,
+                                    )
                                     .await?
                                 {
                                     break;
@@ -771,7 +801,13 @@ impl LoginApi {
                         match msg {
                             Ok(message) => {
                                 if self
-                                    .ingest_mobile_mqtt(&qrcode_id, message, &mut events, &observer)
+                                    .ingest_mobile_mqtt(
+                                        &qrcode_id,
+                                        login_platform,
+                                        message,
+                                        &mut events,
+                                        &observer,
+                                    )
                                     .await?
                                 {
                                     break;
@@ -798,6 +834,7 @@ impl LoginApi {
     async fn ingest_mobile_mqtt(
         &self,
         qrcode_id: &str,
+        login_platform: Platform,
         message: crate::mqtt::MqttMessage,
         events: &mut Vec<QRLoginResult>,
         observer: &Arc<dyn Fn(MobileLoginEvent) + Send + Sync>,
@@ -812,7 +849,13 @@ impl LoginApi {
         let message_type = message.properties.get("type").cloned();
         let payload = message.json();
         let item = self
-            .handle_mobile_message(qrcode_id, message_type.as_deref(), payload, observer)
+            .handle_mobile_message(
+                qrcode_id,
+                login_platform,
+                message_type.as_deref(),
+                payload,
+                observer,
+            )
             .await?;
         if let Some(item) = item {
             let terminal = matches!(
@@ -829,6 +872,7 @@ impl LoginApi {
     async fn handle_mobile_message(
         &self,
         qrcode_id: &str,
+        login_platform: Platform,
         event_type: Option<&str>,
         payload: Option<Value>,
         observer: &Arc<dyn Fn(MobileLoginEvent) + Send + Sync>,
@@ -882,6 +926,7 @@ impl LoginApi {
                 observer(MobileLoginEvent::CredentialsParsed);
                 let mut opts = RequestOptions::default();
                 opts.comm = Some(json!({ "tmeLoginType": 6 }));
+                opts.platform = Some(login_platform);
                 opts.retry = RetryClass::Write;
                 observer(MobileLoginEvent::Exchanging);
                 let reply = self
@@ -1269,7 +1314,12 @@ mod tests {
     };
 
     use super::*;
-    use crate::{context::ApiContext, mqtt::MqttMessage, QrLoginReason};
+    use crate::{
+        context::ApiContext,
+        mqtt::MqttMessage,
+        transport::{ApiTransport, HttpBody, TransportRequest, TransportResponse},
+        QrLoginReason,
+    };
 
     fn api() -> LoginApi {
         LoginApi::new(Arc::new(ApiContext::new(None, None).unwrap()))
@@ -1440,6 +1490,36 @@ mod tests {
         Arc::new(move |event| events.lock().unwrap().push(event))
     }
 
+    #[derive(Default)]
+    struct RecordingLoginTransport(Mutex<Vec<Value>>);
+
+    #[async_trait::async_trait]
+    impl ApiTransport for RecordingLoginTransport {
+        async fn execute(&self, request: TransportRequest) -> Result<TransportResponse> {
+            let HttpBody::Json(payload) = request.body else {
+                panic!("expected JSON request body");
+            };
+            self.0.lock().unwrap().push(payload);
+            Ok(TransportResponse {
+                status: 200,
+                final_url: request.url,
+                headers: Vec::new(),
+                body: serde_json::to_vec(&json!({
+                    "code": 0,
+                    "req_0": {
+                        "code": 0,
+                        "data": {
+                            "musicid": 1_000_000_001_i64,
+                            "str_musicid": "1000000001",
+                            "musickey": "RETURNED_KEY"
+                        }
+                    }
+                }))
+                .unwrap(),
+            })
+        }
+    }
+
     #[tokio::test]
     async fn mobile_events_preserve_terminal_outcomes_without_credentials() {
         let api = api();
@@ -1447,22 +1527,28 @@ mod tests {
         let observer = observer(&observed);
 
         let scanned = api
-            .handle_mobile_message("qr", Some("scanned"), None, &observer)
+            .handle_mobile_message("qr", Platform::Android, Some("scanned"), None, &observer)
             .await
             .unwrap()
             .unwrap();
         let refused = api
-            .handle_mobile_message("qr", Some("canceled"), None, &observer)
+            .handle_mobile_message("qr", Platform::Android, Some("canceled"), None, &observer)
             .await
             .unwrap()
             .unwrap();
         let expired = api
-            .handle_mobile_message("qr", Some("timeout"), None, &observer)
+            .handle_mobile_message("qr", Platform::Android, Some("timeout"), None, &observer)
             .await
             .unwrap()
             .unwrap();
         let failed = api
-            .handle_mobile_message("qr", Some("loginFailed"), None, &observer)
+            .handle_mobile_message(
+                "qr",
+                Platform::Android,
+                Some("loginFailed"),
+                None,
+                &observer,
+            )
             .await
             .unwrap_err();
 
@@ -1499,10 +1585,69 @@ mod tests {
         };
 
         assert!(!api
-            .ingest_mobile_mqtt("expected", message, &mut results, &observer)
+            .ingest_mobile_mqtt(
+                "expected",
+                Platform::Android,
+                message,
+                &mut results,
+                &observer,
+            )
             .await
             .unwrap());
         assert!(results.is_empty());
         assert!(observed.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn pc_mqtt_cookie_exchange_uses_desktop_login_context() {
+        let transport = Arc::new(RecordingLoginTransport::default());
+        let api = LoginApi::new(Arc::new(ApiContext::new_with_transport(
+            None,
+            Some(Platform::Android),
+            transport.clone(),
+        )));
+        let observed = Arc::new(Mutex::new(Vec::new()));
+        let observer = observer(&observed);
+
+        let result = api
+            .handle_mobile_message(
+                "pc-qr-id",
+                Platform::Desktop,
+                Some("cookies"),
+                Some(json!({
+                    "cookies": {
+                        "qqmusic_uin": { "value": "1000000001" },
+                        "qqmusic_key": { "value": "SYNTHETIC_KEY" }
+                    }
+                })),
+                &observer,
+            )
+            .await
+            .unwrap()
+            .expect("terminal result");
+
+        assert_eq!(result.event, QRCodeLoginEvents::Done);
+        assert_eq!(result.credential.unwrap().musickey, "RETURNED_KEY");
+        assert_eq!(
+            *observed.lock().unwrap(),
+            [
+                MobileLoginEvent::CredentialsParsed,
+                MobileLoginEvent::Exchanging,
+                MobileLoginEvent::Exchanged,
+            ]
+        );
+
+        let requests = transport.0.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        let request = &requests[0];
+        assert_eq!(request["req_0"]["module"], "music.login.LoginServer");
+        assert_eq!(request["req_0"]["method"], "Login");
+        assert_eq!(request["req_0"]["param"]["musicid"], 1_000_000_001_i64);
+        assert_eq!(request["req_0"]["param"]["qrCodeID"], "pc-qr-id");
+        assert_eq!(request["req_0"]["param"]["token"], "SYNTHETIC_KEY");
+        assert_eq!(request["comm"]["ct"], "19");
+        assert_eq!(request["comm"]["cv"], "2201");
+        assert_eq!(request["comm"]["platform"], "yqq");
+        assert_eq!(request["comm"]["tmeLoginType"], 6);
     }
 }

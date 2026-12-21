@@ -1,11 +1,12 @@
 # 登录
 
-`client.login` 提供四类登录方式：
+`client.login` 提供五类登录方式：
 
 1. **QQ 二维码登录**（HTTP 轮询）
 2. **微信二维码登录**（HTTP 轮询）
-3. **手机客户端二维码登录**（MQTT 推送，需要手机 QQ 音乐 App 扫码）
-4. **手机验证码登录**
+3. **手机客户端二维码登录**（MQTT 推送，Android 身份，需要 QQ 音乐 App 扫码）
+4. **QQ 音乐 PC 客户端二维码登录**（MQTT 推送，Windows PC 身份，需要 QQ 音乐 App 扫码）
+5. **手机验证码登录**
 
 ## Web OAuth 授权 URL
 
@@ -64,22 +65,31 @@ let qr = client.login.get_qrcode(QRLoginType::Wx).await?;
 
 流程与 QQ 一致，调用 `check_qrcode` 即可。
 
-## 手机客户端二维码登录（MQTT）
+## 手机 / PC 客户端二维码登录（MQTT）
 
 通过 `mu.y.qq.com` 的 MQTT 5.0 over WebSocket 长连接接收扫码推送：
 
 ```rust
-use qqmusic_api::models::login::QRLoginType;
+use qqmusic_api::{models::login::QRLoginType, QRCodeLoginSession};
 
-// 1. 获取手机客户端登录二维码 (identifier 为 qrcodeID)
+// 手机客户端：CreateQRCode 使用 Android 参数 ct=11 / cv=20090008
 let qr = client.login.get_qrcode(QRLoginType::Mobile).await?;
 std::fs::write("mobile_qrcode.png", &qr.data)?;
-
-// 2. 使用会话工具等待扫码完成
 let mut session = QRCodeLoginSession::new(client.login.clone(), QRLoginType::Mobile);
 let credential = session.wait_qrcode_login().await?;
 client.set_credential(credential);
+
+// QQ 音乐 PC 客户端：CreateQRCode 使用 Windows 参数 ct=19 / cv=2201
+let pc_qr = client.login.get_qrcode(QRLoginType::Pc).await?;
+std::fs::write("pc_qrcode.png", &pc_qr.data)?;
+let mut pc_session = QRCodeLoginSession::new(client.login.clone(), QRLoginType::Pc);
+let pc_credential = pc_session.wait_qrcode_login().await?;
+client.set_credential(pc_credential);
 ```
+
+`Mobile` 与 `Pc` 共用同一套 MQTT 推送主题，但换取凭证时的最终请求分别使用
+Android 与 Desktop 平台上下文。桌面端需要以 PC 身份登录时应选择 `QRLoginType::Pc`，
+不要因为扫码设备运行 QQ 音乐 App 就选择 `Mobile`。
 
 底层也暴露 `login.checking_mobile_qrcode(&qr, timeout)`，返回 `Vec<QRLoginResult>`
 事件序列（`Scan` → `Conf` → `Done` / `Refuse` / `Timeout`）。

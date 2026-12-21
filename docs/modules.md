@@ -671,7 +671,7 @@ user.raw_get_collect_album_list(param, credential) -> Value // 收藏专辑列�
 跳转和重复授权码均拒绝。宿主仍负责登录尝试生命周期、state、窗口导航与安全持久化。
 
 ```rust
-login.get_qrcode(QRLoginType) -> QR                       // QQ / WX / Mobile
+login.get_qrcode(QRLoginType) -> QR                       // QQ / WX / Mobile / Pc
 login.check_qrcode(&QR) -> QRLoginResult
 login.send_authcode(phone, is_encrypted, country_code) -> PhoneAuthCodeResult
 login.phone_authorize(phone, is_encrypted, auth_code) -> Credential

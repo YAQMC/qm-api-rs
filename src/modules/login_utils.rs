@@ -174,13 +174,13 @@ impl QRCodeLoginSession {
     /// 每次调用最多产出一个新事件, GUI 可据此实时更新
     /// `Scan → Conf → Done/Refuse/Timeout`.
     ///
-    /// 手机客户端 MQTT 登录请使用 [`QRCodeLoginSession::wait_qrcode_login`]
+    /// 手机 / PC 客户端 MQTT 登录请使用 [`QRCodeLoginSession::wait_qrcode_login`]
     /// 或 `LoginApi::checking_mobile_qrcode` (需要维持长连接).
     pub async fn next_event(&mut self) -> Result<QRLoginResult> {
         let qrcode = self.get_qrcode().await?;
-        if qrcode.qr_type == QRLoginType::Mobile {
+        if matches!(qrcode.qr_type, QRLoginType::Mobile | QRLoginType::Pc) {
             return Err(QmError::ValueError(
-                "手机客户端二维码请使用 wait_qrcode_login 或 checking_mobile_qrcode".into(),
+                "二维码登录请使用 wait_qrcode_login 或 checking_mobile_qrcode".into(),
             ));
         }
         let deadline = self.ensure_deadline()?;
@@ -233,13 +233,13 @@ impl QRCodeLoginSession {
     /// 这是便利 API, **不是**实时流: 会等到登录结束 (Done / Refuse / Timeout)
     /// 后一次性返回. GUI 实时更新请循环调用 [`QRCodeLoginSession::next_event`].
     ///
-    /// 手机客户端二维码走 MQTT 推送; QQ/微信走 HTTP 轮询.
+    /// 手机 / PC 客户端二维码走 MQTT 推送; QQ/微信走 HTTP 轮询.
     /// 不会产出与上一次相同的事件 (除非设置了 `emit_repeat`).
     pub async fn iter_events(&mut self) -> Result<Vec<QRLoginResult>> {
         self.reset_poll_state();
         let qrcode = self.get_qrcode().await?;
 
-        if qrcode.qr_type == QRLoginType::Mobile {
+        if matches!(qrcode.qr_type, QRLoginType::Mobile | QRLoginType::Pc) {
             validate_positive_secs(self.timeout_seconds, "timeout_seconds")?;
             let timeout = duration_from_secs_f64_checked(self.timeout_seconds, "timeout")?;
             let events = self.api.checking_mobile_qrcode(&qrcode, timeout).await?;

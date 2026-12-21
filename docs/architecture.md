@@ -169,10 +169,10 @@ Android session 是**账号运行态**：`ApiContext.session_for(platform, crede
 "credential A + session B"的 TOCTOU 竞态不再可能发生。并发 stale 请求经
 `state_lock` singleflight 只触发一次申请。
 
-## 手机客户端二维码登录（MQTT）
+## 手机 / PC 客户端二维码登录（MQTT）
 
 `src/mqtt.rs` 实现了最小化的 MQTT 5.0 over WebSocket 客户端，用于
-`login.checking_mobile_qrcode`：
+`login.checking_mobile_qrcode`（支持 `QRLoginType::Mobile` 与 `QRLoginType::Pc`）：
 
 1. 通过 `CreateQRCode` 获取二维码与 `qrcodeID`
 2. 连接 `wss://mu.y.qq.com:443/ws/handshake`，CONNECT 携带

@@ -166,8 +166,15 @@ async fn login_create_qrcode_contract() {
     let base = spawn_strict(Expect {
         module: "music.login.LoginServer",
         method: "CreateQRCode",
-        param_ok: |p| p.get("tmeAppID").and_then(Value::as_str) == Some("qqmusic"),
-        comm_ok: |c| c.get("ct").and_then(Value::as_i64) == Some(23),
+        param_ok: |p| {
+            p.get("tmeAppID").and_then(Value::as_str) == Some("qqmusic")
+                && p.get("ct").and_then(Value::as_i64) == Some(11)
+                && p.get("cv").and_then(Value::as_i64) == Some(20_090_008)
+        },
+        comm_ok: |c| {
+            c.get("ct").and_then(Value::as_i64) == Some(23)
+                && c.get("cv").and_then(Value::as_i64) == Some(0)
+        },
         body: r#"{"code":0,"req_0":{"code":0,"data":{
             "qrcode":"data:image/png;base64,AQID",
             "qrcodeID":"qid-contract-1"
@@ -178,6 +185,34 @@ async fn login_create_qrcode_contract() {
     let qr = login.get_qrcode(QRLoginType::Mobile).await.unwrap();
     assert_eq!(qr.identifier, "qid-contract-1");
     assert_eq!(qr.data, vec![1, 2, 3]);
+    assert_eq!(qr.qr_type, QRLoginType::Mobile);
+}
+
+#[tokio::test]
+async fn login_create_pc_qrcode_contract() {
+    let base = spawn_strict(Expect {
+        module: "music.login.LoginServer",
+        method: "CreateQRCode",
+        param_ok: |p| {
+            p.get("tmeAppID").and_then(Value::as_str) == Some("qqmusic")
+                && p.get("ct").and_then(Value::as_i64) == Some(19)
+                && p.get("cv").and_then(Value::as_i64) == Some(2201)
+        },
+        comm_ok: |c| {
+            c.get("ct").and_then(Value::as_i64) == Some(23)
+                && c.get("cv").and_then(Value::as_i64) == Some(0)
+        },
+        body: r#"{"code":0,"req_0":{"code":0,"data":{
+            "qrcode":"data:image/png;base64,AQID",
+            "qrcodeID":"qid-pc-contract-1"
+        }}}"#,
+    })
+    .await;
+    let login = LoginApi::new(Arc::new(web_ctx(&base)));
+    let qr = login.get_qrcode(QRLoginType::Pc).await.unwrap();
+    assert_eq!(qr.identifier, "qid-pc-contract-1");
+    assert_eq!(qr.data, vec![1, 2, 3]);
+    assert_eq!(qr.qr_type, QRLoginType::Pc);
 }
 
 #[tokio::test]
