@@ -339,6 +339,7 @@ impl MqttClient {
         properties: &MqttProperties,
         headers: &[(String, String)],
     ) -> Result<Self> {
+        let tls_connector = mqtt_tls_connector();
         let mut current_path = path.to_string();
         let mut redirect_count = 0;
         loop {
@@ -356,9 +357,14 @@ impl MqttClient {
                     hdrs.insert(name, value);
                 }
             }
-            let (ws, _resp) = tokio_tungstenite::connect_async(request)
-                .await
-                .map_err(|e| QmError::network(format!("MQTT WebSocket 握手失败: {e}")))?;
+            let (ws, _resp) = tokio_tungstenite::connect_async_tls_with_config(
+                request,
+                None,
+                false,
+                Some(tls_connector.clone()),
+            )
+            .await
+            .map_err(|e| QmError::network(format!("MQTT WebSocket 握手失败: {e}")))?;
 
             let mut client = MqttClient {
                 ws,
@@ -609,6 +615,18 @@ impl MqttClient {
     }
 }
 
+fn mqtt_tls_connector() -> tokio_tungstenite::Connector {
+    let mut root_store = rustls::RootCertStore::empty();
+    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .expect("ring supports Rustls default protocol versions")
+        .with_root_certificates(root_store)
+        .with_no_client_auth();
+    tokio_tungstenite::Connector::Rustls(std::sync::Arc::new(config))
+}
+
 enum ConnackOutcome {
     Accepted { keep_alive: Option<u16> },
     Redirect(String),
@@ -680,6 +698,14 @@ mod tests {
     fn mqtt_string_rejects_oversized_input() {
         let long = "x".repeat(u16::MAX as usize + 1);
         assert!(encode_string(&long).is_err());
+    }
+
+    #[test]
+    fn mqtt_tls_connector_builds_with_explicit_rustls_provider() {
+        assert!(matches!(
+            mqtt_tls_connector(),
+            tokio_tungstenite::Connector::Rustls(_)
+        ));
     }
 
     #[test]
