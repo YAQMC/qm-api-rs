@@ -3,6 +3,7 @@
 
 use serde::Deserialize;
 use serde_json::Value;
+use url::Url;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FeedCardKind {
@@ -14,6 +15,21 @@ pub enum FeedCardKind {
     Other,
 }
 
+/// Structured destination parsed from a discovery card's `scheme`.
+///
+/// This keeps protocol-specific `qqmusic://` parsing in the API crate while
+/// leaving rendering and navigation to the host. Unknown or unsafe targets
+/// remain `None` instead of making the entire shelf fail to deserialize.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FeedCardTarget {
+    Album { id: String },
+    Playlist { id: String },
+    Artist { id: String },
+    Song { id: String },
+    Mv { id: String },
+    Url { url: String },
+}
+
 #[derive(Debug, Clone)]
 pub struct FeedCard {
     pub id: String,
@@ -23,6 +39,10 @@ pub struct FeedCard {
     /// 服务端下发的播放量文案 (如 `9.8W 播放`), 推荐卡片没有作者信息时用它当副标题.
     pub play_count: String,
     pub kind: FeedCardKind,
+    /// 原始跳转 scheme，保留给调用方排查未识别的目标.
+    pub scheme: String,
+    /// 已解析且允许客户端打开的站内/官方外链目标.
+    pub target: Option<FeedCardTarget>,
 }
 
 impl<'de> Deserialize<'de> for FeedCard {
@@ -47,6 +67,8 @@ impl<'de> Deserialize<'de> for FeedCard {
         if id.trim().is_empty() && !is_action_button {
             return Err(serde::de::Error::custom("feed card requires an identifier"));
         }
+        let scheme = text(&raw["scheme"]).trim().to_owned();
+        let target = feed_card_target(&scheme);
         Ok(Self {
             id,
             title: title.to_owned(),
@@ -54,8 +76,70 @@ impl<'de> Deserialize<'de> for FeedCard {
             cover_url: card_cover(&raw),
             play_count: text(&raw["miscellany"]["cnt_content"]),
             kind,
+            scheme,
+            target,
         })
     }
+}
+
+fn feed_card_target(scheme: &str) -> Option<FeedCardTarget> {
+    let uri = Url::parse(scheme).ok()?;
+    if uri.scheme() != "qqmusic"
+        || uri.host_str() != Some("qq.com")
+        || !uri.username().is_empty()
+        || uri.password().is_some()
+        || uri.port().is_some()
+    {
+        return None;
+    }
+    let payload = uri
+        .query_pairs()
+        .find_map(|(key, value)| (key == "p").then_some(value))?;
+    let payload: Value = serde_json::from_str(&payload).ok()?;
+    match uri.path() {
+        "/ui/album" => target_id(&payload, &["id"]).map(|id| FeedCardTarget::Album { id }),
+        "/ui/gedan" | "/ui/playlist" | "/ui/songlist" => {
+            target_id(&payload, &["id"]).map(|id| FeedCardTarget::Playlist { id })
+        }
+        "/ui/singer" | "/ui/artist" => {
+            target_id(&payload, &["mid", "id"]).map(|id| FeedCardTarget::Artist { id })
+        }
+        "/ui/song" => target_id(&payload, &["mid", "id"]).map(|id| FeedCardTarget::Song { id }),
+        "/ui/mv" => target_id(&payload, &["vid", "id", "mvid"]).map(|id| FeedCardTarget::Mv { id }),
+        "/ui/openUrl" => {
+            let url = payload["url"].as_str()?.trim();
+            is_qqmusic_https_url(url).then(|| FeedCardTarget::Url {
+                url: url.to_owned(),
+            })
+        }
+        _ => None,
+    }
+}
+
+fn target_id(payload: &Value, fields: &[&str]) -> Option<String> {
+    fields.iter().find_map(|field| {
+        let id = scalar_id(&payload[*field]);
+        let id = id.trim();
+        (!id.is_empty()
+            && !id
+                .chars()
+                .any(|character| character.is_control() || character.is_whitespace()))
+        .then(|| id.to_owned())
+    })
+}
+
+fn is_qqmusic_https_url(value: &str) -> bool {
+    if value.is_empty() || value.chars().any(|character| character.is_whitespace()) {
+        return false;
+    }
+    let Ok(url) = Url::parse(value) else {
+        return false;
+    };
+    url.scheme() == "https"
+        && url.host_str() == Some("y.qq.com")
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.port().is_none()
 }
 
 #[derive(Debug, Clone)]
@@ -218,5 +302,86 @@ mod tests {
         }))
         .expect("feed card");
         assert_eq!(card.play_count, "");
+    }
+
+    #[test]
+    fn feed_card_parses_supported_targets() {
+        let cases = [
+            (
+                "qqmusic://qq.com/ui/album?p=%7B%22id%22%3A%2267421058%22%7D",
+                FeedCardTarget::Album {
+                    id: "67421058".into(),
+                },
+            ),
+            (
+                "qqmusic://qq.com/ui/gedan?p=%7B%22id%22%3A%227654321%22%7D",
+                FeedCardTarget::Playlist {
+                    id: "7654321".into(),
+                },
+            ),
+            (
+                "qqmusic://qq.com/ui/singer?p=%7B%22mid%22%3A%22ARTIST42%22%7D",
+                FeedCardTarget::Artist {
+                    id: "ARTIST42".into(),
+                },
+            ),
+            (
+                "qqmusic://qq.com/ui/song?p=%7B%22mid%22%3A%22SONG42%22%7D",
+                FeedCardTarget::Song {
+                    id: "SONG42".into(),
+                },
+            ),
+            (
+                "qqmusic://qq.com/ui/mv?p=%7B%22vid%22%3A%22VIDEO42%22%7D",
+                FeedCardTarget::Mv {
+                    id: "VIDEO42".into(),
+                },
+            ),
+            (
+                "qqmusic://qq.com/ui/openUrl?p=%7B%22url%22%3A%22https%3A%2F%2Fy.qq.com%2Fforest%2Ffocus%2F%22%7D",
+                FeedCardTarget::Url {
+                    url: "https://y.qq.com/forest/focus/".into(),
+                },
+            ),
+        ];
+
+        for (scheme, expected) in cases {
+            let card: FeedCard = serde_json::from_value(serde_json::json!({
+                "id": "card-id",
+                "type": 0,
+                "title": "Focus",
+                "cover": "https://y.qq.com/cover.jpg",
+                "scheme": scheme
+            }))
+            .expect("feed card");
+            assert_eq!(card.scheme, scheme);
+            assert_eq!(card.target, Some(expected));
+        }
+    }
+
+    #[test]
+    fn feed_card_leaves_unsupported_or_unsafe_targets_unresolved() {
+        for scheme in [
+            "",
+            "https://y.qq.com/forest/focus/",
+            "qqmusic://evil.example/ui/album?p=%7B%22id%22%3A%2267421058%22%7D",
+            "qqmusic://user@qq.com/ui/album?p=%7B%22id%22%3A%2267421058%22%7D",
+            "qqmusic://qq.com:8443/ui/album?p=%7B%22id%22%3A%2267421058%22%7D",
+            "qqmusic://qq.com/ui/unknown?p=%7B%22id%22%3A%2267421058%22%7D",
+            "qqmusic://qq.com/ui/album?p=not-json",
+            "qqmusic://qq.com/ui/openUrl?p=%7B%22url%22%3A%22http%3A%2F%2Fy.qq.com%2F%22%7D",
+            "qqmusic://qq.com/ui/openUrl?p=%7B%22url%22%3A%22https%3A%2F%2Fevil.example%2F%22%7D",
+            "qqmusic://qq.com/ui/openUrl?p=%7B%22url%22%3A%22https%3A%2F%2Fy.qq.com.evil.example%2F%22%7D",
+        ] {
+            let card: FeedCard = serde_json::from_value(serde_json::json!({
+                "id": "card-id",
+                "type": 0,
+                "title": "Focus",
+                "scheme": scheme
+            }))
+            .expect("invalid target must not fail the whole shelf");
+            assert_eq!(card.scheme, scheme);
+            assert_eq!(card.target, None);
+        }
     }
 }

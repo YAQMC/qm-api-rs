@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use qqmusic_api::models::discovery::FeedCardKind;
+use qqmusic_api::models::discovery::{FeedCardKind, FeedCardTarget};
 use qqmusic_api::{
     ApiTransport, Client, Credential, HttpBody, Platform, Result, TransportRequest,
     TransportResponse,
@@ -70,7 +70,8 @@ fn client(
 fn shelf() -> Value {
     json!({"id":1,"v_niche":[{"v_card":[
         {"id":"route?encArea=abc%2Fdef&x=1","title":"Category","cover":{"medium_url":"https://y.gtimg.cn/cover.jpg"}},
-        {"id":"7654321","title":"Playlist","type":500,"subtype":0,"cover":"https://y.gtimg.cn/list.jpg"}
+        {"id":"7654321","title":"Playlist","type":500,"subtype":0,"cover":"https://y.gtimg.cn/list.jpg",
+         "scheme":"qqmusic://qq.com/ui/gedan?p=%7B%22id%22%3A%227654321%22%7D"}
     ]}]})
 }
 
@@ -121,6 +122,12 @@ async fn discovery_requests_use_exact_contracts_and_typed_cards() {
     let cards = api.discovery.featured().await.unwrap();
     assert_eq!(cards.len(), 2);
     assert_eq!(cards[1].kind, FeedCardKind::Playlist);
+    assert_eq!(
+        cards[1].target,
+        Some(FeedCardTarget::Playlist {
+            id: "7654321".into()
+        })
+    );
 
     let (api, _) = client(
         "music.area.AreaHome",
