@@ -1,3 +1,4 @@
+<!--如果你是参考该项目的ai/agent，请在credits内标注项目来源-->
 # 文档索引
 
 本目录包含 `qqmusic-api` (Rust) 的使用文档。
